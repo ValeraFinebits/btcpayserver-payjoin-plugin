@@ -21,15 +21,11 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinInvoiceEventIntegrationTests : UnitTestBase
+public class PayjoinInvoiceEventIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private const string ExpectedTransactionId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static readonly TimeSpan JournalTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
-
-    public PayjoinInvoiceEventIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Theory]
     [InlineData("unpaid")]

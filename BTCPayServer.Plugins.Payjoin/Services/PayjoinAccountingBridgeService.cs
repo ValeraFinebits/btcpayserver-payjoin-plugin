@@ -1,10 +1,10 @@
-using BTCPayServer.Plugins.Payjoin.Data;
-using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -77,7 +77,10 @@ internal interface IPayjoinAccountingBridgeService
 
 }
 
-internal sealed class PayjoinAccountingBridgeService : IPayjoinAccountingBridgeService
+internal sealed class PayjoinAccountingBridgeService(
+    PayjoinPluginDbContextFactory dbContextFactory,
+    PayjoinSessionBuildLock sessionBuildLock,
+    IPayjoinInvoiceEventPublisher? invoiceEvents = null) : IPayjoinAccountingBridgeService
 {
     // A bridge that already knows its expected final transaction represents a proposal the sender may
     // broadcast at any moment, so it outlives the invoice monitoring deadline by this grace period.
@@ -89,19 +92,9 @@ internal sealed class PayjoinAccountingBridgeService : IPayjoinAccountingBridgeS
     // travels alongside it so the UI can tell operators when older records are not shown.
     internal const int AttentionListLimit = 50;
 
-    private readonly PayjoinPluginDbContextFactory _dbContextFactory;
-    private readonly PayjoinSessionBuildLock _sessionBuildLock;
-    private readonly IPayjoinInvoiceEventPublisher? _invoiceEvents;
-
-    public PayjoinAccountingBridgeService(
-        PayjoinPluginDbContextFactory dbContextFactory,
-        PayjoinSessionBuildLock sessionBuildLock,
-        IPayjoinInvoiceEventPublisher? invoiceEvents = null)
-    {
-        _dbContextFactory = dbContextFactory;
-        _sessionBuildLock = sessionBuildLock;
-        _invoiceEvents = invoiceEvents;
-    }
+    private readonly PayjoinPluginDbContextFactory _dbContextFactory = dbContextFactory;
+    private readonly PayjoinSessionBuildLock _sessionBuildLock = sessionBuildLock;
+    private readonly IPayjoinInvoiceEventPublisher? _invoiceEvents = invoiceEvents;
 
     public async Task<PayjoinAccountingBridgeState?> TryGetByInvoiceIdAsync(string invoiceId, CancellationToken cancellationToken)
     {
@@ -267,10 +260,7 @@ internal sealed class PayjoinAccountingBridgeService : IPayjoinAccountingBridgeS
             var previousStatus = bridge.Status;
             update(bridge);
             bridge.UpdatedAt = NextWriteTime(bridge, updatedAt ?? DateTimeOffset.UtcNow);
-            if (session is not null)
-            {
-                session.AttemptVersion = checked(session.AttemptVersion + 1);
-            }
+            session?.AttemptVersion = checked(session.AttemptVersion + 1);
             try
             {
                 await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

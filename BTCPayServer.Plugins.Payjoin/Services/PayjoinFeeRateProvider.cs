@@ -1,11 +1,11 @@
-using BTCPayServer.Plugins.Payjoin.Models;
-using BTCPayServer.Services;
-using Microsoft.Extensions.Logging;
-using NBitcoin;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Models;
+using BTCPayServer.Services;
+using Microsoft.Extensions.Logging;
+using NBitcoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -23,7 +23,10 @@ internal interface IPayjoinFeeRateProvider
         CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinFeeRateProvider : IPayjoinFeeRateProvider
+internal sealed class PayjoinFeeRateProvider(
+    IFeeProviderFactory feeProviderFactory,
+    BTCPayNetworkProvider networkProvider,
+    ILogger<PayjoinFeeRateProvider> logger) : IPayjoinFeeRateProvider
 {
     // The previous fixed cap, kept as the behavior-preserving fallback when no estimate is available.
     internal const ulong FallbackMaxEffectiveFeeRateSatPerVb = 1000;
@@ -43,19 +46,9 @@ internal sealed class PayjoinFeeRateProvider : IPayjoinFeeRateProvider
         LoggerMessage.Define<string>(LogLevel.Debug, new EventId(1, nameof(LogEstimationUnavailable)),
             "Payjoin fee estimation unavailable for store {StoreId}; using the fallback maximum fee rate.");
 
-    private readonly IFeeProviderFactory _feeProviderFactory;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly ILogger<PayjoinFeeRateProvider> _logger;
-
-    public PayjoinFeeRateProvider(
-        IFeeProviderFactory feeProviderFactory,
-        BTCPayNetworkProvider networkProvider,
-        ILogger<PayjoinFeeRateProvider> logger)
-    {
-        _feeProviderFactory = feeProviderFactory;
-        _networkProvider = networkProvider;
-        _logger = logger;
-    }
+    private readonly IFeeProviderFactory _feeProviderFactory = feeProviderFactory;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly ILogger<PayjoinFeeRateProvider> _logger = logger;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Fee estimation failing for any reason must degrade to the fallback cap, not break session creation.")]
     public async Task<ulong> GetMaxEffectiveFeeRateSatPerVbAsync(

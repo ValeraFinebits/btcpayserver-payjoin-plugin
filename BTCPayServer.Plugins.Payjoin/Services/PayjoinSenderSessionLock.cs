@@ -1,9 +1,9 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Npgsql;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -49,7 +49,7 @@ internal static class PayjoinSenderSessionLock
                 // Long polls must not occupy the same pool needed by the short persistence
                 // writes inside this operation. Bound the separate ownership pool as well.
                 var connection = new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString())
-                    { ApplicationName = "Payjoin sender ownership", MaxPoolSize = Capacity };
+                { ApplicationName = "Payjoin sender ownership", MaxPoolSize = Capacity };
                 context.Database.SetConnectionString(connection.ConnectionString);
                 await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 // This ownership transaction must not run through EF's retry strategy: a

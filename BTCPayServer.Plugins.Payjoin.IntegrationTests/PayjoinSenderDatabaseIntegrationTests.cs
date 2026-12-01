@@ -1,19 +1,19 @@
 using BTCPayServer.Abstractions.Models;
+using BTCPayServer.Data;
+using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NBitcoin;
 using Npgsql;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using Payjoin;
 using Xunit;
-using BTCPayServer.Data;
-using BTCPayServer.HostedServices;
-using Microsoft.Extensions.Logging.Abstractions;
-using NBitcoin;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using Uri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
@@ -319,7 +319,8 @@ public class PayjoinSenderDatabaseIntegrationTests
         public DatabaseFixture()
         {
             var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TESTS_POSTGRES") ??
-                "Host=127.0.0.1;Port=39372;Username=postgres") { Database = $"btcpayserver_pr113_{Guid.NewGuid():N}" };
+                "Host=127.0.0.1;Port=39372;Username=postgres")
+            { Database = $"btcpayserver_pr113_{Guid.NewGuid():N}" };
             var options = Options.Create(new DatabaseOptions { ConnectionString = connection.ConnectionString });
             Factory = new InterceptingFactory(options);
             CoreFactory = new ApplicationDbContextFactory(options, NullLoggerFactory.Instance);

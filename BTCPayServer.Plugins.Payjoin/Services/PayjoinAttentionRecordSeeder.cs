@@ -1,8 +1,8 @@
-using BTCPayServer.Plugins.Payjoin.Data;
-using Microsoft.EntityFrameworkCore;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -27,26 +27,19 @@ internal interface IPayjoinAttentionRecordSeeder
         CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinAttentionRecordSeeder : IPayjoinAttentionRecordSeeder
+internal sealed class PayjoinAttentionRecordSeeder(
+    PayjoinPluginDbContextFactory dbContextFactory,
+    IPayjoinUniqueConstraintViolationDetector uniqueConstraintViolationDetector,
+    PayjoinSessionBuildLock sessionBuildLock) : IPayjoinAttentionRecordSeeder
 {
     private static readonly TimeSpan SeededFailedLifetime = TimeSpan.FromHours(24);
     private static readonly TimeSpan SeededExpiredAge = PayjoinAccountingBridgeService.ArmedBridgeGracePeriod + TimeSpan.FromMinutes(1);
     private const string SeedMarker = "SEEDED:";
     private const string SeededExpectedFinalTransactionId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1";
 
-    private readonly PayjoinPluginDbContextFactory _dbContextFactory;
-    private readonly IPayjoinUniqueConstraintViolationDetector _uniqueConstraintViolationDetector;
-    private readonly PayjoinSessionBuildLock _sessionBuildLock;
-
-    public PayjoinAttentionRecordSeeder(
-        PayjoinPluginDbContextFactory dbContextFactory,
-        IPayjoinUniqueConstraintViolationDetector uniqueConstraintViolationDetector,
-        PayjoinSessionBuildLock sessionBuildLock)
-    {
-        _dbContextFactory = dbContextFactory;
-        _uniqueConstraintViolationDetector = uniqueConstraintViolationDetector;
-        _sessionBuildLock = sessionBuildLock;
-    }
+    private readonly PayjoinPluginDbContextFactory _dbContextFactory = dbContextFactory;
+    private readonly IPayjoinUniqueConstraintViolationDetector _uniqueConstraintViolationDetector = uniqueConstraintViolationDetector;
+    private readonly PayjoinSessionBuildLock _sessionBuildLock = sessionBuildLock;
 
     public async Task<PayjoinAccountingBridgeStatus?> TrySeedAttentionRecordAsync(
         SeedPayjoinAttentionRecordRequest request,

@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Events;
 using BTCPayServer.Payments;
@@ -5,11 +10,6 @@ using BTCPayServer.Payments.Bitcoin;
 using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -35,7 +35,16 @@ public sealed class PayjoinAccountingReconciliationDataException : Exception
     }
 }
 
-internal sealed class PayjoinAccountingPaymentService : IPayjoinAccountingPaymentService
+internal sealed class PayjoinAccountingPaymentService(
+    IPayjoinInvoiceLookup invoiceLookup,
+    IPayjoinStalePaidOverCorrectionService stalePaidOverCorrectionService,
+    IPayjoinPlatformPaymentRecorder paymentRecorder,
+    EventAggregator eventAggregator,
+    PaymentMethodHandlerDictionary handlers,
+    BTCPayNetworkProvider networkProvider,
+    IPayjoinWalletTransactionReader transactionReader,
+    IPayjoinTransactionLabeler transactionLabeler,
+    ILogger<PayjoinAccountingPaymentService> logger) : IPayjoinAccountingPaymentService
 {
     private static readonly Action<ILogger, string, string, Exception?> LogPayjoinAccountingFinalTransactionUnavailable =
         LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(12, nameof(LogPayjoinAccountingFinalTransactionUnavailable)),
@@ -46,37 +55,15 @@ internal sealed class PayjoinAccountingPaymentService : IPayjoinAccountingPaymen
     private static readonly Action<ILogger, string, Exception?> LogPayjoinAccountingFinalPaymentUnavailable =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(14, nameof(LogPayjoinAccountingFinalPaymentUnavailable)),
             "Payjoin accounting could not record a payment for the final transaction of {InvoiceId}");
-    private readonly IPayjoinInvoiceLookup _invoiceLookup;
-    private readonly IPayjoinStalePaidOverCorrectionService _stalePaidOverCorrectionService;
-    private readonly IPayjoinPlatformPaymentRecorder _paymentRecorder;
-    private readonly EventAggregator _eventAggregator;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly IPayjoinWalletTransactionReader _transactionReader;
-    private readonly IPayjoinTransactionLabeler _transactionLabeler;
-    private readonly ILogger<PayjoinAccountingPaymentService> _logger;
-
-    public PayjoinAccountingPaymentService(
-        IPayjoinInvoiceLookup invoiceLookup,
-        IPayjoinStalePaidOverCorrectionService stalePaidOverCorrectionService,
-        IPayjoinPlatformPaymentRecorder paymentRecorder,
-        EventAggregator eventAggregator,
-        PaymentMethodHandlerDictionary handlers,
-        BTCPayNetworkProvider networkProvider,
-        IPayjoinWalletTransactionReader transactionReader,
-        IPayjoinTransactionLabeler transactionLabeler,
-        ILogger<PayjoinAccountingPaymentService> logger)
-    {
-        _invoiceLookup = invoiceLookup;
-        _stalePaidOverCorrectionService = stalePaidOverCorrectionService;
-        _paymentRecorder = paymentRecorder;
-        _eventAggregator = eventAggregator;
-        _handlers = handlers;
-        _networkProvider = networkProvider;
-        _transactionReader = transactionReader;
-        _transactionLabeler = transactionLabeler;
-        _logger = logger;
-    }
+    private readonly IPayjoinInvoiceLookup _invoiceLookup = invoiceLookup;
+    private readonly IPayjoinStalePaidOverCorrectionService _stalePaidOverCorrectionService = stalePaidOverCorrectionService;
+    private readonly IPayjoinPlatformPaymentRecorder _paymentRecorder = paymentRecorder;
+    private readonly EventAggregator _eventAggregator = eventAggregator;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly IPayjoinWalletTransactionReader _transactionReader = transactionReader;
+    private readonly IPayjoinTransactionLabeler _transactionLabeler = transactionLabeler;
+    private readonly ILogger<PayjoinAccountingPaymentService> _logger = logger;
 
     public async Task<PaymentEntity?> ReconcileWithFinalTransactionAsync(PayjoinAccountingBridgeState bridge, CancellationToken cancellationToken)
     {

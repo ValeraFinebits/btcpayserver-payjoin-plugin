@@ -1,7 +1,7 @@
-using BTCPayServer.Data;
-using BTCPayServer.Services.Invoices;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using BTCPayServer.Data;
+using BTCPayServer.Services.Invoices;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -14,14 +14,9 @@ internal interface IPayjoinPlatformPaymentRecorder
     Task UpdatePaymentsAsync(List<PaymentEntity> payments);
 }
 
-internal sealed class PayjoinPlatformPaymentRecorder : IPayjoinPlatformPaymentRecorder
+internal sealed class PayjoinPlatformPaymentRecorder(PaymentService paymentService) : IPayjoinPlatformPaymentRecorder
 {
-    private readonly PaymentService _paymentService;
-
-    public PayjoinPlatformPaymentRecorder(PaymentService paymentService)
-    {
-        _paymentService = paymentService;
-    }
+    private readonly PaymentService _paymentService = paymentService;
 
     public Task<PaymentEntity?> AddPaymentAsync(PaymentData paymentData, HashSet<string> searchTerms)
     {

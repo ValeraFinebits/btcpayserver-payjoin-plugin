@@ -1,7 +1,7 @@
+using System;
 using BTCPayServer.Abstractions.Models;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
-using System;
 
 namespace BTCPayServer.Plugins.Payjoin.Models;
 

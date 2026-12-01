@@ -1,9 +1,9 @@
-using BTCPayServer.Plugins.Payjoin.Data;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Data;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

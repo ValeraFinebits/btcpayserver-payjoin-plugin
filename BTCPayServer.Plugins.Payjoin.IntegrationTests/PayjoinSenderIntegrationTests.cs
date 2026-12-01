@@ -13,15 +13,11 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinSenderIntegrationTests : UnitTestBase
+public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     // The sender records the base URL of the request that started it, so a background poller
     // can still build the links a pending transaction needs. Tests have no HttpContext.
     private static readonly RequestBaseUrl TestRequestBaseUrl = RequestBaseUrl.FromUrl(new Uri("http://127.0.0.1/"));
-
-    public PayjoinSenderIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact]
     [Trait("Integration", "Integration")]

@@ -1,6 +1,6 @@
+using System.Threading.Tasks;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Services.Invoices;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -9,14 +9,9 @@ internal interface IPayjoinStalePaidOverCorrectionService
     Task ClearStalePaidOverAsync(string invoiceId);
 }
 
-internal sealed class PayjoinStalePaidOverCorrectionService : IPayjoinStalePaidOverCorrectionService
+internal sealed class PayjoinStalePaidOverCorrectionService(InvoiceRepository invoiceRepository) : IPayjoinStalePaidOverCorrectionService
 {
-    private readonly InvoiceRepository _invoiceRepository;
-
-    public PayjoinStalePaidOverCorrectionService(InvoiceRepository invoiceRepository)
-    {
-        _invoiceRepository = invoiceRepository;
-    }
+    private readonly InvoiceRepository _invoiceRepository = invoiceRepository;
 
     public async Task ClearStalePaidOverAsync(string invoiceId)
     {

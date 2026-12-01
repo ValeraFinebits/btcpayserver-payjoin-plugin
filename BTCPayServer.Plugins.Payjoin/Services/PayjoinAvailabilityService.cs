@@ -1,40 +1,32 @@
+using System;
+using System.Data.Common;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
+using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Stores;
 using BTCPayServer.Services.Wallets;
 using NBitcoin;
 using NBXplorer;
 using NBXplorer.DerivationStrategy;
-using System;
-using System.Data.Common;
-using System.IO;
-using System.Net.Http;
-using BTCPayServer.Plugins.Payjoin.Models;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-public sealed class PayjoinAvailabilityService
+public sealed class PayjoinAvailabilityService(
+    StoreRepository storeRepository,
+    PaymentMethodHandlerDictionary handlers,
+    BTCPayWalletProvider walletProvider,
+    ExplorerClientProvider explorerClientProvider)
 {
-    private readonly StoreRepository _storeRepository;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly BTCPayWalletProvider _walletProvider;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-
-    public PayjoinAvailabilityService(
-        StoreRepository storeRepository,
-        PaymentMethodHandlerDictionary handlers,
-        BTCPayWalletProvider walletProvider,
-        ExplorerClientProvider explorerClientProvider)
-    {
-        _storeRepository = storeRepository;
-        _handlers = handlers;
-        _walletProvider = walletProvider;
-        _explorerClientProvider = explorerClientProvider;
-    }
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly BTCPayWalletProvider _walletProvider = walletProvider;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
 
     public async Task<bool> HasConfirmedReceiverInputsAsync(string storeId, string cryptoCode, BTCPayNetwork network, CancellationToken cancellationToken)
     {

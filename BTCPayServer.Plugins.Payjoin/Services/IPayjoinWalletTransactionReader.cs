@@ -1,9 +1,9 @@
-using BTCPayServer.Services.Wallets;
-using NBitcoin;
-using NBXplorer.Models;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using NBitcoin;
+using NBXplorer.Models;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -14,14 +14,9 @@ internal interface IPayjoinWalletTransactionReader
     Task<TransactionResult?> GetTransactionAsync(BTCPayNetwork network, uint256 transactionId, CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinWalletTransactionReader : IPayjoinWalletTransactionReader
+internal sealed class PayjoinWalletTransactionReader(BTCPayWalletProvider walletProvider) : IPayjoinWalletTransactionReader
 {
-    private readonly BTCPayWalletProvider _walletProvider;
-
-    public PayjoinWalletTransactionReader(BTCPayWalletProvider walletProvider)
-    {
-        _walletProvider = walletProvider;
-    }
+    private readonly BTCPayWalletProvider _walletProvider = walletProvider;
 
     public async Task<TransactionResult?> GetTransactionAsync(BTCPayNetwork network, uint256 transactionId, CancellationToken cancellationToken)
     {

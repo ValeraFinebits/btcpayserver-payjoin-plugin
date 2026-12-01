@@ -1,26 +1,22 @@
+using BTCPayServer.Data;
+using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
+using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
+using BTCPayServer.Services.Stores;
 using BTCPayServer.Services.Wallets;
 using BTCPayServer.Tests;
 using NBitcoin;
 using NBXplorer.DerivationStrategy;
 using NBXplorer.Models;
-using Xunit;
 using Npgsql;
-using BTCPayServer.Data;
-using BTCPayServer.Payments;
-using BTCPayServer.Services.Stores;
-using BTCPayServer.Plugins.Payjoin.Models;
+using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinWalletOwnershipIntegrationTests : UnitTestBase
+public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task ResolverRecognizesWalletOutpointAfterItLeavesTheUtxoSet()

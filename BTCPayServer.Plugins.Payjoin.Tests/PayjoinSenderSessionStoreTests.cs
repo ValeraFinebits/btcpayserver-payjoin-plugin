@@ -1,12 +1,12 @@
 using BTCPayServer.Abstractions.Models;
+using BTCPayServer.Data;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
-using BTCPayServer.Data;
 using Payjoin;
 using Xunit;
 
@@ -103,7 +103,8 @@ public class PayjoinSenderSessionStoreTests
         // No network or signing dependencies are available: stale work must return before use.
         await handler.HandleSignedAsync(original, new PendingTransaction
         {
-            Id = "round-A", State = PendingTransactionState.Signed
+            Id = "round-A",
+            State = PendingTransactionState.Signed
         }, CancellationToken.None);
         Assert.True(store.TryGetSession("stale-signature", out var current));
         Assert.Equal("round-B", current!.PendingTransactionId);

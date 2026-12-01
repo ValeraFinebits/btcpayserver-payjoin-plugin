@@ -1,7 +1,7 @@
-using BTCPayServer.HostedServices;
-using BTCPayServer.Plugins.Payjoin.Data;
 using System.Linq;
 using System.Threading.Tasks;
+using BTCPayServer.HostedServices;
+using BTCPayServer.Plugins.Payjoin.Data;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

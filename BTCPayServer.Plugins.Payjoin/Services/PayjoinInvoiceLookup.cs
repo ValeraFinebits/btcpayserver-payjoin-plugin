@@ -1,16 +1,11 @@
-using BTCPayServer.Services.Invoices;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Invoices;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-public sealed class PayjoinInvoiceLookup : IPayjoinInvoiceLookup
+public sealed class PayjoinInvoiceLookup(InvoiceRepository invoiceRepository) : IPayjoinInvoiceLookup
 {
-    private readonly InvoiceRepository _invoiceRepository;
-
-    public PayjoinInvoiceLookup(InvoiceRepository invoiceRepository)
-    {
-        _invoiceRepository = invoiceRepository;
-    }
+    private readonly InvoiceRepository _invoiceRepository = invoiceRepository;
 
     public Task<InvoiceEntity?> GetInvoiceAsync(string invoiceId)
     {

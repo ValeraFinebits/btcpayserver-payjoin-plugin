@@ -320,7 +320,7 @@ public class PayjoinReceiverInputSelectorTests
     {
         public ReceivedCoin[] ConfirmedCoins { get; init; } = Array.Empty<ReceivedCoin>();
 
-        public List<PayjoinReceiverInputCandidate> Candidates { get; init; } = new();
+        public List<PayjoinReceiverInputCandidate> Candidates { get; init; } = [];
 
         public bool ResolveToNull { get; init; }
 
@@ -357,7 +357,7 @@ public class PayjoinReceiverInputSelectorTests
     {
         public string? SelectionFailureMessage { get; init; }
 
-        public HashSet<OutPoint> RejectedOutPoints { get; } = new();
+        public HashSet<OutPoint> RejectedOutPoints { get; } = [];
 
         public global::Payjoin.OutPoint SelectPreservingPrivacy(
             global::Payjoin.WantsInputs proposal,

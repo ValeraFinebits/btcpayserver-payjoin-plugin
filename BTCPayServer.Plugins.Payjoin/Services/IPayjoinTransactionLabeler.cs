@@ -1,11 +1,11 @@
-using BTCPayServer.Services;
-using Microsoft.Extensions.Logging;
-using NBitcoin;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services;
+using Microsoft.Extensions.Logging;
+using NBitcoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -14,7 +14,7 @@ internal interface IPayjoinTransactionLabeler
     Task LabelAsyncPayjoinAsync(WalletId walletId, uint256 transactionId, string invoiceId, CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinTransactionLabeler : IPayjoinTransactionLabeler
+internal sealed class PayjoinTransactionLabeler(WalletRepository walletRepository, ILogger<PayjoinTransactionLabeler> logger) : IPayjoinTransactionLabeler
 {
     internal const string AsyncPayjoinLabel = "Async Payjoin";
 
@@ -22,14 +22,8 @@ internal sealed class PayjoinTransactionLabeler : IPayjoinTransactionLabeler
         LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(1, nameof(LogAsyncPayjoinLabelFailed)),
             "Failed to tag the Async Payjoin settlement transaction {TransactionId} for {InvoiceId}; the payment is unaffected.");
 
-    private readonly WalletRepository _walletRepository;
-    private readonly ILogger<PayjoinTransactionLabeler> _logger;
-
-    public PayjoinTransactionLabeler(WalletRepository walletRepository, ILogger<PayjoinTransactionLabeler> logger)
-    {
-        _walletRepository = walletRepository;
-        _logger = logger;
-    }
+    private readonly WalletRepository _walletRepository = walletRepository;
+    private readonly ILogger<PayjoinTransactionLabeler> _logger = logger;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Tagging the settlement transaction is cosmetic and must never disrupt payment reconciliation.")]
     public async Task LabelAsyncPayjoinAsync(WalletId walletId, uint256 transactionId, string invoiceId, CancellationToken cancellationToken)

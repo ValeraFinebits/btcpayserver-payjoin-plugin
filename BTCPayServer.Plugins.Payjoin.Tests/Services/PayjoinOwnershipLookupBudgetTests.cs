@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,9 +10,6 @@ using NBXplorer.DerivationStrategy;
 using NBXplorer.Models;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.Collections.Concurrent;
-using System.Net;
-using System.Text;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests.Services;
@@ -856,12 +856,14 @@ public class PayjoinOwnershipLookupBudgetTests
                 {
                     result = output is null ? null : new
                     {
-                        bestblock = uint256.One.ToString(), confirmations = includeMempool ? 0 : 1,
+                        bestblock = uint256.One.ToString(),
+                        confirmations = includeMempool ? 0 : 1,
                         value = output.Value.ToDecimal(MoneyUnit.BTC),
                         scriptPubKey = new { asm = output.ScriptPubKey.ToString(), hex = output.ScriptPubKey.ToHex(), type = "witness_v0_keyhash" },
                         coinbase = false
                     },
-                    error = (object?)null, id = rpc["id"]
+                    error = (object?)null,
+                    id = rpc["id"]
                 });
             }
             throw new InvalidOperationException("Unexpected ownership request: " + path);

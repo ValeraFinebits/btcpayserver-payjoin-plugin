@@ -8,12 +8,8 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinPluginConcurrencyIntegrationTests : UnitTestBase
+public class PayjoinPluginConcurrencyIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinPluginConcurrencyIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact(Explicit = true)]
     [Trait("Integration", "Integration")]
     public async Task ConcurrentGetBip21RequestsAreIdempotentForSameInvoice()

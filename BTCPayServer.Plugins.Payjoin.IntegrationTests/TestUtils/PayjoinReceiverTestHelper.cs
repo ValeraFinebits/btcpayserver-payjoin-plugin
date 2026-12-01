@@ -1,8 +1,8 @@
+using System.Globalization;
+using System.Text;
 using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Tests;
-using System.Globalization;
-using System.Text;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;

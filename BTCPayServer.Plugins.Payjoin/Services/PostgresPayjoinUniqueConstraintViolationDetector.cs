@@ -1,6 +1,6 @@
+using System;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using System;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

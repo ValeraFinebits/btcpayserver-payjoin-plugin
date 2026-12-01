@@ -7,21 +7,14 @@ using SystemUri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverRelayRequestSender : IPayjoinReceiverRelayRequestSender
+internal sealed class PayjoinReceiverRelayRequestSender(
+    IPayjoinStoreSettingsRepository storeSettingsRepository,
+    PayjoinMailroomManager mailroomManager,
+    IPayjoinReceiverRelayClient relayClient) : IPayjoinReceiverRelayRequestSender
 {
-    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository;
-    private readonly PayjoinMailroomManager _mailroomManager;
-    private readonly IPayjoinReceiverRelayClient _relayClient;
-
-    public PayjoinReceiverRelayRequestSender(
-        IPayjoinStoreSettingsRepository storeSettingsRepository,
-        PayjoinMailroomManager mailroomManager,
-        IPayjoinReceiverRelayClient relayClient)
-    {
-        _storeSettingsRepository = storeSettingsRepository;
-        _mailroomManager = mailroomManager;
-        _relayClient = relayClient;
-    }
+    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository = storeSettingsRepository;
+    private readonly PayjoinMailroomManager _mailroomManager = mailroomManager;
+    private readonly IPayjoinReceiverRelayClient _relayClient = relayClient;
 
     public async Task<(byte[] ResponseBody, TRequestContext RequestContext)> SendAsync<TRequestContext>(
         string storeId,
@@ -36,13 +29,8 @@ internal sealed class PayjoinReceiverRelayRequestSender : IPayjoinReceiverRelayR
         ArgumentNullException.ThrowIfNull(buildRequest);
         ArgumentNullException.ThrowIfNull(describeRequest);
 
-        var storeSettings = await _storeSettingsRepository.GetAsync(storeId).ConfigureAwait(false);
-        if (storeSettings is null)
-        {
-            throw new PayjoinStoreSettingsUnavailableException(
+        var storeSettings = await _storeSettingsRepository.GetAsync(storeId).ConfigureAwait(false) ?? throw new PayjoinStoreSettingsUnavailableException(
                 $"Payjoin settings for store '{storeId}' could not be read.");
-        }
-
         var relayUrls = storeSettings.GetEffectiveOhttpRelayUrls();
         if (relayUrls.Count == 0)
         {

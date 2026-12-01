@@ -1,9 +1,9 @@
-using BTCPayServer.BIP78.Sender;
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using BTCPayServer.BIP78.Sender;
+using Payjoin;
 using PayjoinUri = Payjoin.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;

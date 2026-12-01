@@ -1,16 +1,16 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Services.Stores;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-public sealed class PayjoinStoreSettingsRepository : IPayjoinStoreSettingsRepository
+public sealed class PayjoinStoreSettingsRepository(StoreRepository storeRepository, ILogger<PayjoinStoreSettingsRepository> logger) : IPayjoinStoreSettingsRepository
 {
     private const string Key = "payjoin.settings";
 
@@ -20,14 +20,8 @@ public sealed class PayjoinStoreSettingsRepository : IPayjoinStoreSettingsReposi
             new EventId(1, nameof(LogUnreadableSettings)),
             "Payjoin settings for store {StoreId} could not be read and were skipped; re-save them on the store's payjoin page to repair them.");
 
-    private readonly StoreRepository _storeRepository;
-    private readonly ILogger<PayjoinStoreSettingsRepository> _logger;
-
-    public PayjoinStoreSettingsRepository(StoreRepository storeRepository, ILogger<PayjoinStoreSettingsRepository> logger)
-    {
-        _storeRepository = storeRepository;
-        _logger = logger;
-    }
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly ILogger<PayjoinStoreSettingsRepository> _logger = logger;
 
     public async Task<PayjoinStoreSettings?> GetAsync(string storeId)
     {

@@ -1,15 +1,15 @@
 using BTCPayServer.Client.Models;
+using BTCPayServer.Logging;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
-using NSubstitute;
-using IPayjoinProposal = Payjoin.IPayjoinProposal;
 using NBXplorer;
-using BTCPayServer.Logging;
-using OutPoint = NBitcoin.OutPoint;
+using NSubstitute;
 using Xunit;
+using IPayjoinProposal = Payjoin.IPayjoinProposal;
+using OutPoint = NBitcoin.OutPoint;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;
 

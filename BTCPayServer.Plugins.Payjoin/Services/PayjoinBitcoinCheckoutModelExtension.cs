@@ -1,8 +1,11 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Data;
-using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Models.InvoicingModels;
 using BTCPayServer.Payments;
+using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -11,9 +14,6 @@ using Microsoft.Extensions.Logging;
 using NBitcoin;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

@@ -11,13 +11,9 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinReceiverOutputBuilderIntegrationTests : UnitTestBase
+public class PayjoinReceiverOutputBuilderIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private const long SettlementAmountSats = 50_000;
-
-    public PayjoinReceiverOutputBuilderIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact]
     [Trait("Integration", "Integration")]

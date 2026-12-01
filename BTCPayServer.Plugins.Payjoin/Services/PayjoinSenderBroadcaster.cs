@@ -1,10 +1,10 @@
-using NBitcoin;
-using NBitcoin.RPC;
-using NBXplorer;
 using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using NBitcoin;
+using NBitcoin.RPC;
+using NBXplorer;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

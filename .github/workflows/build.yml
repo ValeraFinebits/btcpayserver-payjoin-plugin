@@ -26,5 +26,17 @@ jobs:
         with:
           rust-toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
 
+      - name: Verify C# formatting and style
+        shell: bash
+        run: |
+          projects=(
+            BTCPayServer.Plugins.Payjoin/
+            BTCPayServer.Plugins.Payjoin.Migrations/
+            BTCPayServer.Plugins.Payjoin.Tests/
+            BTCPayServer.Plugins.Payjoin.IntegrationTests/
+          )
+          dotnet format whitespace BTCPayServer.Plugins.Payjoin.sln --no-restore --verify-no-changes --include "${projects[@]}"
+          dotnet format style BTCPayServer.Plugins.Payjoin.sln --no-restore --verify-no-changes --include "${projects[@]}" --diagnostics IDE0161 --severity error
+
       - name: Run unit tests
         run: dotnet test --project "BTCPayServer.Plugins.Payjoin.Tests/BTCPayServer.Plugins.Payjoin.Tests.csproj" -c Release --no-build --no-restore

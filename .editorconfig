@@ -4,11 +4,13 @@
 # This file is the top-most EditorConfig file
 root = true
 
-# TODO: Fix warnings in the generated payjoin C# bindings so these suppressions can be removed.
 [rust-payjoin/payjoin-ffi/csharp/src/payjoin.cs]
+# UniFFI generates a nested Message type that hides Exception.Message.
 dotnet_diagnostic.CS0108.severity = none
-dotnet_diagnostic.CA5392.severity = none
+# Some generated wrappers provide native equality without a matching hash.
 dotnet_diagnostic.CS0659.severity = none
+# The generated P/Invokes use runtime lookup for the library bundled with the plugin.
+dotnet_diagnostic.CA5392.severity = none
 
 ##########################################
 # Common Settings
@@ -78,12 +80,6 @@ indent_size = 2
 end_of_line = lf
 
 [*.cs]
-
-# EOL should be normalized by Git. See https://github.com/dotnet/format/issues/1099
-end_of_line = unset
-
-# See https://github.com/dotnet/sdk/issues/9351#issuecomment-468353668
-charset = utf-8-bom
 
 # See https://github.com/dotnet/roslyn/issues/20356#issuecomment-310143926
 trim_trailing_whitespace = false
@@ -165,7 +161,6 @@ csharp_indent_labels = one_less_than_current
 csharp_using_directive_placement = outside_namespace:silent
 csharp_prefer_simple_using_statement = true:suggestion
 csharp_prefer_braces = true:silent
-csharp_style_namespace_declarations = block_scoped:error
 csharp_style_prefer_method_group_conversion = true:silent
 csharp_style_prefer_top_level_statements = true:silent
 csharp_style_prefer_primary_constructors = true:suggestion
@@ -182,8 +177,18 @@ csharp_style_expression_bodied_local_functions = false:silent
 
 ## Style
 
-dotnet_diagnostic.IDE0055.severity = error          # IDE0055: Formatting rule
-dotnet_diagnostic.IDE0073.severity = error          # IDE0073: Use file header
+# Formatting
+dotnet_diagnostic.IDE0055.severity = error
 
-dotnet_diagnostic.IDE0160.severity = error          # IDE0160: Use block-scoped namespace
-dotnet_diagnostic.IDE0161.severity = none           # IDE0161: Use file-scoped namespace
+# Require file-scoped namespaces in sources owned by this repository.
+[BTCPayServer.Plugins.Payjoin*/**.cs]
+csharp_style_namespace_declarations = file_scoped
+dotnet_diagnostic.IDE0161.severity = error
+
+# EF scaffolds migration sources and model metadata in this directory.
+[BTCPayServer.Plugins.Payjoin/Migrations/*.cs]
+generated_code = true
+
+# This migration is maintained by hand.
+[BTCPayServer.Plugins.Payjoin/Migrations/20260907120000_AddSenderDispatchIntent.cs]
+generated_code = false

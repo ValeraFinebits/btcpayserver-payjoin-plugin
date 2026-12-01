@@ -4,8 +4,8 @@ using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
-using NSubstitute;
 using NicolasDorier.RateLimits;
+using NSubstitute;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;

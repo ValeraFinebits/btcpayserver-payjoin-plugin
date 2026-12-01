@@ -1,5 +1,5 @@
-using BTCPayServer.Services.Invoices;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Invoices;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

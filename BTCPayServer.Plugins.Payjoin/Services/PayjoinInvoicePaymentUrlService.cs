@@ -1,16 +1,21 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Diagnostics.CodeAnalysis;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-public sealed class PayjoinInvoicePaymentUrlService : IPayjoinInvoicePaymentUrlService
+public sealed class PayjoinInvoicePaymentUrlService(
+    InvoiceRepository invoiceRepository,
+    BTCPayNetworkProvider networkProvider,
+    IPayjoinStoreSettingsRepository storeSettingsRepository,
+    PayjoinUriSessionService payjoinUriSessionService,
+    ILogger<PayjoinInvoicePaymentUrlService>? logger = null) : IPayjoinInvoicePaymentUrlService
 {
     private static readonly Action<ILogger, string, Exception?> LogPayjoinPaymentUrlFallback =
         LoggerMessage.Define<string>(
@@ -23,25 +28,11 @@ public sealed class PayjoinInvoicePaymentUrlService : IPayjoinInvoicePaymentUrlS
             new EventId(2, nameof(LogMissingStoreSettings)),
             "Payjoin store settings were unavailable for invoice {InvoiceId}. Falling back to plain BIP21.");
 
-    private readonly InvoiceRepository _invoiceRepository;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository;
-    private readonly PayjoinUriSessionService _payjoinUriSessionService;
-    private readonly ILogger<PayjoinInvoicePaymentUrlService>? _logger;
-
-    public PayjoinInvoicePaymentUrlService(
-        InvoiceRepository invoiceRepository,
-        BTCPayNetworkProvider networkProvider,
-        IPayjoinStoreSettingsRepository storeSettingsRepository,
-        PayjoinUriSessionService payjoinUriSessionService,
-        ILogger<PayjoinInvoicePaymentUrlService>? logger = null)
-    {
-        _invoiceRepository = invoiceRepository;
-        _networkProvider = networkProvider;
-        _storeSettingsRepository = storeSettingsRepository;
-        _payjoinUriSessionService = payjoinUriSessionService;
-        _logger = logger;
-    }
+    private readonly InvoiceRepository _invoiceRepository = invoiceRepository;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository = storeSettingsRepository;
+    private readonly PayjoinUriSessionService _payjoinUriSessionService = payjoinUriSessionService;
+    private readonly ILogger<PayjoinInvoicePaymentUrlService>? _logger = logger;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Integration fallback belongs at the public service boundary and must return plain BIP21 instead of escaping unexpected payjoin errors.")]
     public async Task<GetBip21Response?> GetInvoicePaymentUrlAsync(string invoiceId, CancellationToken cancellationToken = default)

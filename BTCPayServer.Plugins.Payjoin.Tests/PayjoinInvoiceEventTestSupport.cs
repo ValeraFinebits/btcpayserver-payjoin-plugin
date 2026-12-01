@@ -1,5 +1,5 @@
-using BTCPayServer.Plugins.Payjoin.Services;
 using System.Collections.Concurrent;
+using BTCPayServer.Plugins.Payjoin.Services;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;
 

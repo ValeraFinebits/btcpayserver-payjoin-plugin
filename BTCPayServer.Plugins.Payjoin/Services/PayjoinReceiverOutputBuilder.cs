@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using BTCPayServer.Payments.Bitcoin;
@@ -5,15 +9,17 @@ using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Stores;
 using NBitcoin;
 using NBXplorer.DerivationStrategy;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using PayjoinTxOut = Payjoin.TxOut;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverOutputBuilder : IPayjoinReceiverOutputBuilder
+internal sealed class PayjoinReceiverOutputBuilder(
+    BTCPayNetworkProvider networkProvider,
+    StoreRepository storeRepository,
+    InvoiceRepository invoiceRepository,
+    PaymentMethodHandlerDictionary handlers,
+    ExplorerClientProvider explorerClientProvider,
+    IPayjoinStoreSettingsRepository storeSettingsRepository) : IPayjoinReceiverOutputBuilder
 {
     internal sealed record SettlementDestination(byte[] Script, KeyPath? KeyPath);
 
@@ -45,28 +51,12 @@ internal sealed class PayjoinReceiverOutputBuilder : IPayjoinReceiverOutputBuild
         internal KeyPath? SettlementKeyPath { get; }
     }
 
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly StoreRepository _storeRepository;
-    private readonly InvoiceRepository _invoiceRepository;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository;
-
-    public PayjoinReceiverOutputBuilder(
-        BTCPayNetworkProvider networkProvider,
-        StoreRepository storeRepository,
-        InvoiceRepository invoiceRepository,
-        PaymentMethodHandlerDictionary handlers,
-        ExplorerClientProvider explorerClientProvider,
-        IPayjoinStoreSettingsRepository storeSettingsRepository)
-    {
-        _networkProvider = networkProvider;
-        _storeRepository = storeRepository;
-        _invoiceRepository = invoiceRepository;
-        _handlers = handlers;
-        _explorerClientProvider = explorerClientProvider;
-        _storeSettingsRepository = storeSettingsRepository;
-    }
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly InvoiceRepository _invoiceRepository = invoiceRepository;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository = storeSettingsRepository;
 
     public async Task<OutputBuildResult> TryCreateSettlementOutputsAsync(
         string storeId,

@@ -1,15 +1,15 @@
-using BTCPayServer.Plugins.Payjoin.Models;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using NBitcoin;
-using NBXplorer;
-using NBXplorer.DerivationStrategy;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NBitcoin;
+using NBXplorer;
+using NBXplorer.DerivationStrategy;
 using LookupPass = BTCPayServer.Plugins.Payjoin.Services.PayjoinOwnershipLookupStateStore.LookupPass;
 using ProposalLookupState = BTCPayServer.Plugins.Payjoin.Services.PayjoinOwnershipLookupStateStore.ProposalLookupState;
 

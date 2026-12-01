@@ -1,9 +1,3 @@
-using Payjoin;
-using BTCPayServer.Services.Wallets;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using NBitcoin.RPC;
-using NBXplorer.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,6 +5,12 @@ using System.Net.Http;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NBitcoin.RPC;
+using NBXplorer.Models;
+using Payjoin;
 using SystemUri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
@@ -37,7 +37,7 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
     private readonly TimeSpan _fallbackBroadcastTimeout;
     private readonly TimeProvider _clock;
     private readonly object _fallbackSync = new();
-    private readonly Dictionary<PayjoinOwnershipSessionKey, FallbackAttempt> _fallbackAttempts = new();
+    private readonly Dictionary<PayjoinOwnershipSessionKey, FallbackAttempt> _fallbackAttempts = [];
 
     public PayjoinReceiverStateProcessor(
         PayjoinReceiverSessionStore sessionStore,

@@ -1,6 +1,6 @@
-using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using System.Net;
 using System.Security.Authentication;
+using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;

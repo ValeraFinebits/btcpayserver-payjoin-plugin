@@ -84,20 +84,13 @@ public class PluginMigrationRunnerPolicyTests
         }
     }
 
-    private sealed class RunnerTestContext : IDisposable
+    private sealed class RunnerTestContext(PluginMigrationRunnerPolicyTests.TestPayjoinPluginDbContextFactory dbContextFactory, PluginMigrationRunnerPolicyTests.TestPluginMigrationRunner runner, PluginMigrationRunnerPolicyTests.TestLogger<PluginMigrationRunner> logger) : IDisposable
     {
-        private readonly TestPayjoinPluginDbContextFactory _dbContextFactory;
+        private readonly TestPayjoinPluginDbContextFactory _dbContextFactory = dbContextFactory;
 
-        public RunnerTestContext(TestPayjoinPluginDbContextFactory dbContextFactory, TestPluginMigrationRunner runner, TestLogger<PluginMigrationRunner> logger)
-        {
-            _dbContextFactory = dbContextFactory;
-            Runner = runner;
-            Logger = logger;
-        }
+        public TestPluginMigrationRunner Runner { get; } = runner;
 
-        public TestPluginMigrationRunner Runner { get; }
-
-        public TestLogger<PluginMigrationRunner> Logger { get; }
+        public TestLogger<PluginMigrationRunner> Logger { get; } = logger;
 
         public void Dispose()
         {

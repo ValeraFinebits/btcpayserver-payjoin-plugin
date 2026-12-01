@@ -1,7 +1,7 @@
-using NBitcoin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NBitcoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -43,8 +43,8 @@ internal sealed class PayjoinOwnershipLookupStateStore
 
     private readonly object _sync = new();
     private readonly TimeProvider _clock;
-    private readonly Dictionary<PayjoinOwnershipProposalKey, ProposalLookupState> _proposals = new();
-    private readonly HashSet<LookupPass> _calls = new();
+    private readonly Dictionary<PayjoinOwnershipProposalKey, ProposalLookupState> _proposals = [];
+    private readonly HashSet<LookupPass> _calls = [];
     private int _runningPasses;
     private bool _capacityReported;
 
@@ -189,7 +189,7 @@ internal sealed class PayjoinOwnershipLookupStateStore
         internal bool Exhausted { get; set; }
         internal DateTimeOffset RetryAfter { get; set; }
         internal TimeSpan NextRetryDelay { get; set; } = RetryDelay;
-        internal HashSet<OutPoint> OwnedInputs { get; } = new();
-        internal HashSet<Script> OwnedScripts { get; } = new();
+        internal HashSet<OutPoint> OwnedInputs { get; } = [];
+        internal HashSet<Script> OwnedScripts { get; } = [];
     }
 }

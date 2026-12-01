@@ -1,15 +1,19 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
 using Payjoin;
-using System;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverSessionGuard : IPayjoinReceiverSessionGuard
+internal sealed class PayjoinReceiverSessionGuard(
+    PayjoinReceiverSessionStore sessionStore,
+    BTCPayNetworkProvider networkProvider,
+    InvoiceRepository invoiceRepository,
+    ILogger<PayjoinReceiverSessionGuard> logger) : IPayjoinReceiverSessionGuard
 {
     // TODO: Replace these grace periods with an explicit receiver session lifetime policy.
     private static readonly TimeSpan CloseRequestedInitializedReplyGracePeriod = TimeSpan.FromSeconds(20);
@@ -25,22 +29,10 @@ internal sealed class PayjoinReceiverSessionGuard : IPayjoinReceiverSessionGuard
         LoggerMessage.Define<string, string>(LogLevel.Information, new EventId(9, nameof(LogPayjoinReceiverSessionRemoved)),
             "Payjoin receiver session removed for {InvoiceId}: {Reason}");
 
-    private readonly PayjoinReceiverSessionStore _sessionStore;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly InvoiceRepository _invoiceRepository;
-    private readonly ILogger<PayjoinReceiverSessionGuard> _logger;
-
-    public PayjoinReceiverSessionGuard(
-        PayjoinReceiverSessionStore sessionStore,
-        BTCPayNetworkProvider networkProvider,
-        InvoiceRepository invoiceRepository,
-        ILogger<PayjoinReceiverSessionGuard> logger)
-    {
-        _sessionStore = sessionStore;
-        _networkProvider = networkProvider;
-        _invoiceRepository = invoiceRepository;
-        _logger = logger;
-    }
+    private readonly PayjoinReceiverSessionStore _sessionStore = sessionStore;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly InvoiceRepository _invoiceRepository = invoiceRepository;
+    private readonly ILogger<PayjoinReceiverSessionGuard> _logger = logger;
 
     public async Task<PayjoinReceiverSessionGuardResult?> TryPrepareAsync(
         PayjoinReceiverSessionState session,

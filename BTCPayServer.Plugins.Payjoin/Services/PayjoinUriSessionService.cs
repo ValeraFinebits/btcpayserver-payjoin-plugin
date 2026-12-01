@@ -1,13 +1,13 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Models;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
 using Payjoin;
-using System;
-using System.Diagnostics.CodeAnalysis;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -84,12 +84,7 @@ public sealed class PayjoinUriSessionService
         DateTimeOffset monitoringExpiresAt,
         CancellationToken cancellationToken)
     {
-        var network = _networkProvider.GetNetwork<BTCPayNetwork>(cryptoCode);
-        if (network is null)
-        {
-            throw new InvalidOperationException($"Network not available for {cryptoCode}");
-        }
-
+        var network = _networkProvider.GetNetwork<BTCPayNetwork>(cryptoCode) ?? throw new InvalidOperationException($"Network not available for {cryptoCode}");
         var bip21 = network.GenerateBIP21(destination, due).ToString();
         if (await GetPayjoinUriBlockReasonAsync(invoiceId, cancellationToken).ConfigureAwait(false) is { } blockReason0)
         {

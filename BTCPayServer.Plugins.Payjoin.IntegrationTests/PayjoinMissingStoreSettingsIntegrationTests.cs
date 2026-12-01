@@ -11,12 +11,8 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinMissingStoreSettingsIntegrationTests : UnitTestBase
+public class PayjoinMissingStoreSettingsIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinMissingStoreSettingsIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task UnreadableStoreSettingsReportTemporarilyUnavailable()

@@ -1,5 +1,5 @@
-using Payjoin;
 using System;
+using Payjoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

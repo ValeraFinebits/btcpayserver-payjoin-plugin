@@ -1,14 +1,14 @@
-using BTCPayServer.Services.Wallets;
-using NBitcoin;
-using NBXplorer.DerivationStrategy;
-using NBXplorer.Models;
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using NBitcoin;
+using NBXplorer.DerivationStrategy;
+using NBXplorer.Models;
+using Payjoin;
 using static Payjoin.SenderPersistedException;
 using PayjoinUri = Payjoin.Uri;
 using SystemUri = System.Uri;
@@ -21,7 +21,10 @@ public interface IRunTestPaymentService
 }
 
 // TODO: Remove this test service
-public sealed class RunTestPaymentService : IRunTestPaymentService
+public sealed class RunTestPaymentService(
+    IHttpClientFactory httpClientFactory,
+    ExplorerClientProvider explorerClientProvider,
+    BTCPayWalletProvider walletProvider) : IRunTestPaymentService
 {
     private const int RecommendedFeeContributionRate = 250;
     private const int MaxProposalPollAttempts = 5;
@@ -33,19 +36,9 @@ public sealed class RunTestPaymentService : IRunTestPaymentService
     private static readonly Money FeeBuffer = Money.Satoshis(1000);
     private static readonly KeyPath CheatModePayerAccountKeyPath = new("m/84'/1'/0'");
 
-    private readonly IHttpClientFactory _httpClientFactory;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-    private readonly BTCPayWalletProvider _walletProvider;
-
-    public RunTestPaymentService(
-        IHttpClientFactory httpClientFactory,
-        ExplorerClientProvider explorerClientProvider,
-        BTCPayWalletProvider walletProvider)
-    {
-        _httpClientFactory = httpClientFactory;
-        _explorerClientProvider = explorerClientProvider;
-        _walletProvider = walletProvider;
-    }
+    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly BTCPayWalletProvider _walletProvider = walletProvider;
 
     public async Task<string> ExecuteAsync(RunTestPaymentContext runTestPaymentContext, CancellationToken cancellationToken)
     {
@@ -142,12 +135,7 @@ public sealed class RunTestPaymentService : IRunTestPaymentService
 
     private async Task<CreateSenderPsbtResult> CreateSenderPsbtAsync(RunTestPaymentContext runTestPaymentContext, CancellationToken cancellationToken)
     {
-        var wallet = _walletProvider.GetWallet(runTestPaymentContext.Network);
-        if (wallet is null)
-        {
-            throw new RunTestPaymentExecutionException("wallet not available");
-        }
-
+        var wallet = _walletProvider.GetWallet(runTestPaymentContext.Network) ?? throw new RunTestPaymentExecutionException("wallet not available");
         var confirmedCoins = await wallet.GetUnspentCoins(runTestPaymentContext.PayerAccountDerivation, true, cancellationToken).ConfigureAwait(false);
         var allCoins = await wallet.GetUnspentCoins(runTestPaymentContext.PayerAccountDerivation, false, cancellationToken).ConfigureAwait(false);
         var confirmedTotal = confirmedCoins.Sum(coin => coin.Value.GetValue(runTestPaymentContext.Network));
@@ -480,7 +468,7 @@ public sealed class RunTestPaymentService : IRunTestPaymentService
 
     private sealed class InMemorySenderPersister : JsonSenderSessionPersister
     {
-        private readonly List<string> _events = new();
+        private readonly List<string> _events = [];
 
         public void Save(string @event) => _events.Add(@event);
 

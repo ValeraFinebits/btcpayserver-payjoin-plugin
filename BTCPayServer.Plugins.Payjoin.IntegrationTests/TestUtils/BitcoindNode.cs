@@ -1,9 +1,9 @@
+using System.Globalization;
+using System.Net;
 using BTCPayServer.Tests;
 using NBitcoin;
 using NBitcoin.RPC;
 using Newtonsoft.Json.Linq;
-using System.Globalization;
-using System.Net;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 
