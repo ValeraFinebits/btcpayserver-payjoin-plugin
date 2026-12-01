@@ -11,7 +11,7 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinCliIntegrationTests : UnitTestBase
+public class PayjoinCliIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private const string OriginalPsbtRejectedMarker = "The receiver rejected the original PSBT.";
     private static readonly TimeSpan CliTestTimeout = TimeSpan.FromMinutes(5);
@@ -23,10 +23,6 @@ public class PayjoinCliIntegrationTests : UnitTestBase
         new("https://127.0.0.1:1/"),
         new("https://127.0.0.1:2/")
     ];
-
-    public PayjoinCliIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact(Explicit = true)]
     [Trait("Integration", "Integration")]

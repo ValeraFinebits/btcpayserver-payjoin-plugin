@@ -1,8 +1,8 @@
-using NBitcoin;
-using Newtonsoft.Json.Linq;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using NBitcoin;
+using Newtonsoft.Json.Linq;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 
@@ -79,14 +79,9 @@ internal sealed class PayjoinCliPayer : IDisposable
                 commandResult));
         }
 
-        var fallbackTransaction = TryParseFallbackTransaction(commandResult.StandardOutput);
-        if (fallbackTransaction is null)
-        {
-            throw new InvalidOperationException(CreateFailureMessage(
+        var fallbackTransaction = TryParseFallbackTransaction(commandResult.StandardOutput) ?? throw new InvalidOperationException(CreateFailureMessage(
                 "payjoin-cli reported expiry without printing a parseable fallback transaction.",
                 commandResult));
-        }
-
         if (!fallbackTransaction.Outputs.Any(output => output.ScriptPubKey == expectedInvoiceScript))
         {
             throw new InvalidOperationException(CreateFailureMessage(
@@ -295,14 +290,9 @@ internal sealed class PayjoinCliPayer : IDisposable
                 commandResult));
         }
 
-        var fallbackTransaction = TryParseFallbackTransaction(commandResult.StandardOutput);
-        if (fallbackTransaction is null)
-        {
-            throw new InvalidOperationException(CreateFailureMessage(
+        var fallbackTransaction = TryParseFallbackTransaction(commandResult.StandardOutput) ?? throw new InvalidOperationException(CreateFailureMessage(
                 "payjoin-cli cancel did not print the persisted fallback transaction.",
                 commandResult));
-        }
-
         if (expectedInvoiceScript is not null &&
             !fallbackTransaction.Outputs.Any(output => output.ScriptPubKey == expectedInvoiceScript))
         {

@@ -1,9 +1,9 @@
+using System.ComponentModel.DataAnnotations;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Data;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Newtonsoft.Json.Linq;
-using System.ComponentModel.DataAnnotations;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;

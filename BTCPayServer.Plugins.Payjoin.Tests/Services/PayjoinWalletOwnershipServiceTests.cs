@@ -1,3 +1,4 @@
+using System.Net;
 using BTCPayServer.Plugins.Payjoin.Services;
 using NBitcoin;
 using NBXplorer;
@@ -5,7 +6,6 @@ using NBXplorer.DerivationStrategy;
 using NBXplorer.Models;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.Net;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests.Services;
@@ -322,7 +322,8 @@ public class PayjoinWalletOwnershipServiceTests
         var factory = new NBXplorerNetworkProvider(ChainName.Regtest).GetFromCryptoCode("BTC").DerivationStrategyFactory;
         var settings = new DerivationSchemeSettings
         {
-            IsHotWallet = hot, Source = source,
+            IsHotWallet = hot,
+            Source = source,
             AccountDerivation = factory.CreateDirectDerivationStrategy(new ExtKey().Neuter(), new DerivationStrategyOptions())
         };
         Assert.Equal(expected, PayjoinWalletContext.GetProfileStatus(settings));

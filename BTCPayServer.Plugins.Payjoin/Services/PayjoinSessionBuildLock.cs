@@ -75,19 +75,12 @@ public sealed class PayjoinSessionBuildLock
         public int ReferenceCount { get; set; }
     }
 
-    private sealed class SessionBuildLockLease : IDisposable
+    private sealed class SessionBuildLockLease(PayjoinSessionBuildLock owner, string invoiceId, PayjoinSessionBuildLock.SessionBuildLock sessionBuildLock) : IDisposable
     {
-        private readonly PayjoinSessionBuildLock _owner;
-        private readonly string _invoiceId;
-        private readonly SessionBuildLock _sessionBuildLock;
+        private readonly PayjoinSessionBuildLock _owner = owner;
+        private readonly string _invoiceId = invoiceId;
+        private readonly SessionBuildLock _sessionBuildLock = sessionBuildLock;
         private bool _disposed;
-
-        public SessionBuildLockLease(PayjoinSessionBuildLock owner, string invoiceId, SessionBuildLock sessionBuildLock)
-        {
-            _owner = owner;
-            _invoiceId = invoiceId;
-            _sessionBuildLock = sessionBuildLock;
-        }
 
         public void Dispose()
         {

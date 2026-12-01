@@ -1,15 +1,17 @@
-﻿using BTCPayServer.Plugins.Payjoin.Services;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace BTCPayServer.Plugins.Payjoin;
 
-public class PluginMigrationRunner : IHostedService
+public class PluginMigrationRunner(
+    PayjoinPluginDbContextFactory pluginDbContextFactory,
+    ILogger<PluginMigrationRunner> logger) : IHostedService
 {
     private static readonly Action<ILogger, Exception?> LogPluginMigrationCancelled =
         LoggerMessage.Define(
@@ -22,16 +24,8 @@ public class PluginMigrationRunner : IHostedService
             new EventId(2, nameof(LogPluginMigrationFailed)),
             "Payjoin plugin startup migration failed. The server will continue running, but plugin startup work may be incomplete.");
 
-    private readonly PayjoinPluginDbContextFactory _pluginDbContextFactory;
-    private readonly ILogger<PluginMigrationRunner> _logger;
-
-    public PluginMigrationRunner(
-        PayjoinPluginDbContextFactory pluginDbContextFactory,
-        ILogger<PluginMigrationRunner> logger)
-    {
-        _pluginDbContextFactory = pluginDbContextFactory;
-        _logger = logger;
-    }
+    private readonly PayjoinPluginDbContextFactory _pluginDbContextFactory = pluginDbContextFactory;
+    private readonly ILogger<PluginMigrationRunner> _logger = logger;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Plugin startup is an isolation boundary and must not crash the host process.")]
     public async Task StartAsync(CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using BTCPayServer.Client;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
@@ -6,18 +7,13 @@ using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Tests;
 using NBitpayClient;
 using Newtonsoft.Json.Linq;
-using System.Net.Http.Headers;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinGreenfieldContractIntegrationTests : UnitTestBase
+public class PayjoinGreenfieldContractIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinGreenfieldContractIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task GreenfieldPaymentUrlEndpointServesTheDocumentedStatusContractOverHttp()

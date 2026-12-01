@@ -424,14 +424,9 @@ public class PayjoinReceiverPollerTests
         }
     }
 
-    private sealed class PaymentReturningAccountingPaymentService : IPayjoinAccountingPaymentService
+    private sealed class PaymentReturningAccountingPaymentService(PaymentStatus paymentStatus) : IPayjoinAccountingPaymentService
     {
-        private readonly PaymentStatus _paymentStatus;
-
-        public PaymentReturningAccountingPaymentService(PaymentStatus paymentStatus)
-        {
-            _paymentStatus = paymentStatus;
-        }
+        private readonly PaymentStatus _paymentStatus = paymentStatus;
 
         public int ReconcileInvocationCount { get; private set; }
 
@@ -469,14 +464,9 @@ public class PayjoinReceiverPollerTests
             DateTimeOffset.UtcNow.AddMinutes(5));
     }
 
-    private sealed class ThrowingAccountingPaymentService : IPayjoinAccountingPaymentService
+    private sealed class ThrowingAccountingPaymentService(Exception exception) : IPayjoinAccountingPaymentService
     {
-        private readonly Exception _exception;
-
-        public ThrowingAccountingPaymentService(Exception exception)
-        {
-            _exception = exception;
-        }
+        private readonly Exception _exception = exception;
 
         public int ReconcileInvocationCount { get; private set; }
 
@@ -499,7 +489,7 @@ public class PayjoinReceiverPollerTests
 
     private sealed class TestLogger<T> : ILogger<T>
     {
-        public List<LogEntry> Entries { get; } = new();
+        public List<LogEntry> Entries { get; } = [];
 
         public IDisposable BeginScope<TState>(TState state) where TState : notnull
         {

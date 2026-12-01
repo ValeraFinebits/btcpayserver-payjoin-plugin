@@ -1,9 +1,9 @@
-using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Payjoin;
+using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -55,35 +55,25 @@ internal sealed record PayjoinOriginalTransactionFacts(
     NBitcoin.uint256 TransactionId,
     IReadOnlyList<NBitcoin.OutPoint> InputOutpoints);
 
-internal sealed class PayjoinReceiverStateContext
+internal sealed class PayjoinReceiverStateContext(
+    PayjoinReceiverSessionState session,
+    ReceiverAttemptOwner persister,
+    byte[] receiverScript,
+    string storeId,
+    string invoiceId,
+    Func<PayjoinReceiverSessionState, bool> removeCloseRequestedSession)
 {
-    public PayjoinReceiverStateContext(
-        PayjoinReceiverSessionState session,
-        ReceiverAttemptOwner persister,
-        byte[] receiverScript,
-        string storeId,
-        string invoiceId,
-        Func<PayjoinReceiverSessionState, bool> removeCloseRequestedSession)
-    {
-        Session = session;
-        Persister = persister;
-        ReceiverScript = receiverScript;
-        StoreId = storeId;
-        InvoiceId = invoiceId;
-        RemoveCloseRequestedSession = removeCloseRequestedSession;
-    }
+    internal PayjoinReceiverSessionState Session { get; } = session;
 
-    internal PayjoinReceiverSessionState Session { get; }
+    internal ReceiverAttemptOwner Persister { get; } = persister;
 
-    internal ReceiverAttemptOwner Persister { get; }
+    internal byte[] ReceiverScript { get; } = receiverScript;
 
-    internal byte[] ReceiverScript { get; }
+    internal string StoreId { get; } = storeId;
 
-    internal string StoreId { get; }
+    internal string InvoiceId { get; } = invoiceId;
 
-    internal string InvoiceId { get; }
-
-    internal Func<PayjoinReceiverSessionState, bool> RemoveCloseRequestedSession { get; }
+    internal Func<PayjoinReceiverSessionState, bool> RemoveCloseRequestedSession { get; } = removeCloseRequestedSession;
 
     internal PayjoinOriginalTransactionFacts? OriginalTransaction { get; set; }
 

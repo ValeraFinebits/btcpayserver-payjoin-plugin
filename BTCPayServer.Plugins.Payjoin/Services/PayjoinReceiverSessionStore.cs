@@ -1,15 +1,15 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Plugins.Payjoin.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Payjoin;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Data;
 using Npgsql;
+using Payjoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -587,8 +587,7 @@ public sealed class PayjoinReceiverSessionStore
 
             var winningSession = context.ReceiverSessions
                 .AsNoTracking()
-                .SingleOrDefault(x => x.InvoiceId == invoiceId);
-            if (winningSession is null) throw new PayjoinSessionStaleException();
+                .SingleOrDefault(x => x.InvoiceId == invoiceId) ?? throw new PayjoinSessionStaleException();
             CheckOwner(owner, winningSession);
             return winningSession.ContributedInputTransactionId == transactionId &&
                    winningSession.ContributedInputOutputIndex == outputIndex;
@@ -741,8 +740,7 @@ public sealed class PayjoinReceiverSessionStore
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             using var context = _pluginDbContextFactory.CreateContext();
-            var sessionData = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == invoiceId);
-            if (sessionData is null) throw new PayjoinSessionStaleException();
+            var sessionData = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == invoiceId) ?? throw new PayjoinSessionStaleException();
             CheckOwner(owner, sessionData);
             var createdAt = DateTimeOffset.UtcNow;
             var lastSequence = context.ReceiverSessionEvents
@@ -769,8 +767,7 @@ public sealed class PayjoinReceiverSessionStore
             string? finalTransactionId = null;
             if (updateBridge is not null)
             {
-                var bridge = context.AccountingBridges.SingleOrDefault(x => x.InvoiceId == invoiceId);
-                if (bridge is null) throw new PayjoinAccountingReconciliationDataException("Missing accounting bridge for receiver transition.");
+                var bridge = context.AccountingBridges.SingleOrDefault(x => x.InvoiceId == invoiceId) ?? throw new PayjoinAccountingReconciliationDataException("Missing accounting bridge for receiver transition.");
                 var previousStatus = bridge.Status;
                 var previousTransactionId = bridge.ExpectedFinalTransactionId;
                 updateBridge(bridge);
@@ -999,8 +996,7 @@ public sealed class PayjoinReceiverSessionStore
     {
         ArgumentNullException.ThrowIfNull(owner);
         using var context = _pluginDbContextFactory.CreateContext();
-        var row = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == owner.InvoiceId);
-        if (row is null) throw new PayjoinSessionStaleException();
+        var row = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == owner.InvoiceId) ?? throw new PayjoinSessionStaleException();
         CheckOwner(owner, row);
         if (!context.AccountingBridges.Any(x => x.InvoiceId == row.InvoiceId &&
             (x.Status == PayjoinAccountingBridgeStatus.PendingFallback || x.Status == PayjoinAccountingBridgeStatus.PendingFinalTransaction)))

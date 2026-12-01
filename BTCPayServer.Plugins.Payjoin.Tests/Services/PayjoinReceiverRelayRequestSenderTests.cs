@@ -1,4 +1,4 @@
-﻿using BTCPayServer.Plugins.Payjoin.Models;
+using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;

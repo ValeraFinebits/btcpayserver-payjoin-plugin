@@ -1,8 +1,8 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
 using BTCPayServer.Data;
 using BTCPayServer.Logging;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Diagnostics.CodeAnalysis;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -26,7 +26,7 @@ internal interface IPayjoinInvoiceEventPublisher
     void Publish(PayjoinInvoiceEventKind kind, string invoiceId, string? transactionId = null);
 }
 
-internal sealed class PayjoinInvoiceEventPublisher : IPayjoinInvoiceEventPublisher
+internal sealed class PayjoinInvoiceEventPublisher(EventAggregator eventAggregator, ILogger<PayjoinInvoiceEventPublisher> logger) : IPayjoinInvoiceEventPublisher
 {
     internal const string MessagePrefix = "Async Payjoin: ";
 
@@ -34,14 +34,8 @@ internal sealed class PayjoinInvoiceEventPublisher : IPayjoinInvoiceEventPublish
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, nameof(LogPublicationFailed)),
             "Could not publish the Payjoin invoice event for {InvoiceId}.");
 
-    private readonly EventAggregator _eventAggregator;
-    private readonly ILogger<PayjoinInvoiceEventPublisher> _logger;
-
-    public PayjoinInvoiceEventPublisher(EventAggregator eventAggregator, ILogger<PayjoinInvoiceEventPublisher> logger)
-    {
-        _eventAggregator = eventAggregator;
-        _logger = logger;
-    }
+    private readonly EventAggregator _eventAggregator = eventAggregator;
+    private readonly ILogger<PayjoinInvoiceEventPublisher> _logger = logger;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Diagnostic event publication must not change an already committed protocol or accounting operation.")]
     public void Publish(PayjoinInvoiceEventKind kind, string invoiceId, string? transactionId = null)

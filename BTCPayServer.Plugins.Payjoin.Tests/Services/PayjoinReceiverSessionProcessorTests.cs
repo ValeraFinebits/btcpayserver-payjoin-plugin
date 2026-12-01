@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net.Http;
 using BTCPayServer.Logging;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Services;
@@ -7,8 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NBitcoin;
 using NBXplorer;
-using System.Collections.Concurrent;
-using System.Net.Http;
 using Xunit;
 using HasReplyableError = Payjoin.HasReplyableError;
 using Initialized = Payjoin.Initialized;

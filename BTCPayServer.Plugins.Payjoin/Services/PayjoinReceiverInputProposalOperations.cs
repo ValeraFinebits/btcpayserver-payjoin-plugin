@@ -1,7 +1,7 @@
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Payjoin;
 using PayjoinOutPoint = global::Payjoin.OutPoint;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;

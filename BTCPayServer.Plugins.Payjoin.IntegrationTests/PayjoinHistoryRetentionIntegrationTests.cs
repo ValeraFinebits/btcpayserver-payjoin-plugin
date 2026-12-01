@@ -493,7 +493,7 @@ internal static class AccountingBridgeTestData
         using var context = factory.CreateContext();
         seed(context.AccountingBridges.Single(x => x.InvoiceId == invoiceId));
         var session = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == invoiceId);
-        if (session is not null) session.AttemptVersion = checked(session.AttemptVersion + 1);
+        session?.AttemptVersion = checked(session.AttemptVersion + 1);
         context.SaveChanges();
     }
 

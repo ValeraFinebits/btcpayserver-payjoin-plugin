@@ -1,10 +1,10 @@
+using System.Text;
 using BTCPayServer.Services.Wallets;
 using BTCPayServer.Tests;
 using NBitcoin;
 using NBXplorer;
 using NBXplorer.Models;
 using Payjoin;
-using System.Text;
 using PayjoinUri = Payjoin.Uri;
 using SystemUri = System.Uri;
 
@@ -167,13 +167,8 @@ internal sealed class PayjoinTestPayer
         {
             using var parsedUri = PayjoinUri.Parse(paymentUrl.ToString());
             paymentAddress = parsedUri.Address();
-            var amountSats = parsedUri.AmountSats();
-            if (amountSats is null)
-            {
-                throw new InvalidOperationException("payment amount missing in paymentUrl");
-            }
-
-            paymentAmount = (amountOverride ?? Money.Satoshis(checked((long)amountSats.Value))).ToDecimal(MoneyUnit.BTC);
+            var amountSats = parsedUri.AmountSats() ?? throw new InvalidOperationException("payment amount missing in paymentUrl");
+            paymentAmount = (amountOverride ?? Money.Satoshis(checked((long)amountSats))).ToDecimal(MoneyUnit.BTC);
             using var _ = parsedUri.CheckPjSupported();
         }
         catch (UriParseException ex)
@@ -483,7 +478,7 @@ internal sealed class PayjoinTestPayer
 
     private sealed class InMemorySenderPersister : JsonSenderSessionPersister
     {
-        private readonly List<string> _events = new();
+        private readonly List<string> _events = [];
 
         public void Save(string @event) => _events.Add(@event);
 

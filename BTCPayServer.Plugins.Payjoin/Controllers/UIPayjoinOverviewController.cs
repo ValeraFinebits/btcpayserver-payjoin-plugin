@@ -1,4 +1,6 @@
-using BTCPayServer.Plugins.Payjoin.Controllers;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
@@ -6,16 +8,14 @@ using BTCPayServer.Client;
 using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
 using BTCPayServer.Payments;
-using BTCPayServer.Plugins.Payjoin.Services;
+using BTCPayServer.Plugins.Payjoin.Controllers;
 using BTCPayServer.Plugins.Payjoin.Models;
+using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Services.Invoices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using Newtonsoft.Json;
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin;
 
@@ -317,74 +317,52 @@ public class UIPayjoinOverviewController : Controller
     }
 }
 
-public class PayjoinOverviewViewModel
+public class PayjoinOverviewViewModel(
+    CurrentStorePayjoinStatusViewModel? currentStore,
+    IReadOnlyCollection<PayjoinBridgeAttentionItem> attentionBridges,
+    int attentionBridgesTotalCount,
+    bool canRetryBridges)
 {
-    public PayjoinOverviewViewModel(
-        CurrentStorePayjoinStatusViewModel? currentStore,
-        IReadOnlyCollection<PayjoinBridgeAttentionItem> attentionBridges,
-        int attentionBridgesTotalCount,
-        bool canRetryBridges)
-    {
-        CurrentStore = currentStore;
-        AttentionBridges = attentionBridges;
-        AttentionBridgesTotalCount = attentionBridgesTotalCount;
-        CanRetryBridges = canRetryBridges;
-    }
+    public CurrentStorePayjoinStatusViewModel? CurrentStore { get; } = currentStore;
 
-    public CurrentStorePayjoinStatusViewModel? CurrentStore { get; }
+    public IReadOnlyCollection<PayjoinBridgeAttentionItem> AttentionBridges { get; } = attentionBridges;
 
-    public IReadOnlyCollection<PayjoinBridgeAttentionItem> AttentionBridges { get; }
+    public int AttentionBridgesTotalCount { get; } = attentionBridgesTotalCount;
 
-    public int AttentionBridgesTotalCount { get; }
-
-    public bool CanRetryBridges { get; }
+    public bool CanRetryBridges { get; } = canRetryBridges;
 }
 
-public sealed class CurrentStorePayjoinStatusViewModel
+public sealed class CurrentStorePayjoinStatusViewModel(
+    string storeId,
+    string? storeName,
+    IReadOnlyList<Uri> directoryUrls,
+    IReadOnlyList<Uri> ohttpRelayUrls,
+    bool hasColdWallet,
+    bool? hasConfirmedReceiverInputs,
+    bool v1FallbackEffective,
+    PayjoinCheckoutMode defaultCheckoutMode,
+    PayjoinCheckoutMode? fallbackTarget,
+    PayjoinCurrentStoreStatus status)
 {
-    public CurrentStorePayjoinStatusViewModel(
-        string storeId,
-        string? storeName,
-        IReadOnlyList<Uri> directoryUrls,
-        IReadOnlyList<Uri> ohttpRelayUrls,
-        bool hasColdWallet,
-        bool? hasConfirmedReceiverInputs,
-        bool v1FallbackEffective,
-        PayjoinCheckoutMode defaultCheckoutMode,
-        PayjoinCheckoutMode? fallbackTarget,
-        PayjoinCurrentStoreStatus status)
-    {
-        StoreId = storeId;
-        StoreName = storeName;
-        DirectoryUrls = directoryUrls;
-        OhttpRelayUrls = ohttpRelayUrls;
-        HasColdWallet = hasColdWallet;
-        HasConfirmedReceiverInputs = hasConfirmedReceiverInputs;
-        V1FallbackEffective = v1FallbackEffective;
-        DefaultCheckoutMode = defaultCheckoutMode;
-        FallbackTarget = fallbackTarget;
-        Status = status;
-    }
+    public string StoreId { get; } = storeId;
 
-    public string StoreId { get; }
+    public string? StoreName { get; } = storeName;
 
-    public string? StoreName { get; }
+    public IReadOnlyList<Uri> DirectoryUrls { get; } = directoryUrls;
 
-    public IReadOnlyList<Uri> DirectoryUrls { get; }
+    public IReadOnlyList<Uri> OhttpRelayUrls { get; } = ohttpRelayUrls;
 
-    public IReadOnlyList<Uri> OhttpRelayUrls { get; }
+    public bool HasColdWallet { get; } = hasColdWallet;
 
-    public bool HasColdWallet { get; }
+    public bool? HasConfirmedReceiverInputs { get; } = hasConfirmedReceiverInputs;
 
-    public bool? HasConfirmedReceiverInputs { get; }
+    public bool V1FallbackEffective { get; } = v1FallbackEffective;
 
-    public bool V1FallbackEffective { get; }
+    public PayjoinCheckoutMode DefaultCheckoutMode { get; } = defaultCheckoutMode;
 
-    public PayjoinCheckoutMode DefaultCheckoutMode { get; }
+    public PayjoinCheckoutMode? FallbackTarget { get; } = fallbackTarget;
 
-    public PayjoinCheckoutMode? FallbackTarget { get; }
-
-    public PayjoinCurrentStoreStatus Status { get; }
+    public PayjoinCurrentStoreStatus Status { get; } = status;
 }
 
 public sealed record PayjoinCurrentStoreStatus(string Severity, string Title, string Message);

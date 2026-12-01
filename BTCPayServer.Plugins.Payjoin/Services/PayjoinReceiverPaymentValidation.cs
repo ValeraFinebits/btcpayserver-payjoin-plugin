@@ -1,9 +1,9 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using BTCPayServer.Plugins.Payjoin.Data;
 using NBitcoin;
 using Newtonsoft.Json.Linq;
-using BTCPayServer.Plugins.Payjoin.Data;
-using System.Diagnostics.CodeAnalysis;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

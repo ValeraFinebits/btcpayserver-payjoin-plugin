@@ -1,6 +1,6 @@
+using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Contracts;
 using Newtonsoft.Json.Linq;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

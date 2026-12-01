@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Abstractions;
 using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
@@ -9,10 +13,6 @@ using Microsoft.Extensions.Logging;
 using NBitcoin;
 using NBXplorer;
 using Payjoin;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using SystemUri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
@@ -47,7 +47,17 @@ public sealed record PayjoinSenderCancelResult(bool Success, string? BroadcastTr
 /// session to its fallback state. Every transition persists to the session's event log first, so
 /// a restart replays the log and resumes exactly where the previous run stopped.
 /// </summary>
-internal sealed class PayjoinSenderSessionProcessor : IPayjoinSenderSessionProcessor
+internal sealed class PayjoinSenderSessionProcessor(
+    PayjoinSenderSessionStore senderSessionStore,
+    IPayjoinReceiverRelayRequestSender relayRequestSender,
+    BTCPayNetworkProvider networkProvider,
+    StoreRepository storeRepository,
+    PaymentMethodHandlerDictionary handlers,
+    ExplorerClientProvider explorerClientProvider,
+    PendingTransactionService pendingTransactionService,
+    PayjoinSenderSignatureHandler signatureHandler,
+    ILogger<PayjoinSenderSessionProcessor> logger,
+    PayjoinSenderSigningRequestService signingRequests) : IPayjoinSenderSessionProcessor
 {
     private static readonly Action<ILogger, string, Exception?> LogSenderSessionFailed =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, nameof(LogSenderSessionFailed)),
@@ -61,40 +71,16 @@ internal sealed class PayjoinSenderSessionProcessor : IPayjoinSenderSessionProce
     private static readonly Action<ILogger, string, string, Exception?> LogProposalAwaitingSignature =
         LoggerMessage.Define<string, string>(LogLevel.Information, new EventId(5, nameof(LogProposalAwaitingSignature)),
             "Payjoin sender session {SenderSessionId} needs a second signature on pending transaction {PendingTransactionId}");
-    private readonly PayjoinSenderSessionStore _senderSessionStore;
-    private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly StoreRepository _storeRepository;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-    private readonly PendingTransactionService _pendingTransactionService;
-    private readonly PayjoinSenderSignatureHandler _signatureHandler;
-    private readonly PayjoinSenderSigningRequestService _signingRequests;
-    private readonly ILogger<PayjoinSenderSessionProcessor> _logger;
-
-    public PayjoinSenderSessionProcessor(
-        PayjoinSenderSessionStore senderSessionStore,
-        IPayjoinReceiverRelayRequestSender relayRequestSender,
-        BTCPayNetworkProvider networkProvider,
-        StoreRepository storeRepository,
-        PaymentMethodHandlerDictionary handlers,
-        ExplorerClientProvider explorerClientProvider,
-        PendingTransactionService pendingTransactionService,
-        PayjoinSenderSignatureHandler signatureHandler,
-        ILogger<PayjoinSenderSessionProcessor> logger,
-        PayjoinSenderSigningRequestService signingRequests)
-    {
-        _senderSessionStore = senderSessionStore;
-        _relayRequestSender = relayRequestSender;
-        _networkProvider = networkProvider;
-        _storeRepository = storeRepository;
-        _handlers = handlers;
-        _explorerClientProvider = explorerClientProvider;
-        _pendingTransactionService = pendingTransactionService;
-        _signatureHandler = signatureHandler;
-        _logger = logger;
-        _signingRequests = signingRequests;
-    }
+    private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
+    private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender = relayRequestSender;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
+    private readonly PayjoinSenderSignatureHandler _signatureHandler = signatureHandler;
+    private readonly PayjoinSenderSigningRequestService _signingRequests = signingRequests;
+    private readonly ILogger<PayjoinSenderSessionProcessor> _logger = logger;
 
     public async Task ProcessTickAsync(CancellationToken stoppingToken)
     {

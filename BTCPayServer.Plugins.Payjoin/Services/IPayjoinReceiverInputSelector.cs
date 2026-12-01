@@ -1,7 +1,7 @@
-using BTCPayServer.Services.Wallets;
-using Payjoin;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using Payjoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

@@ -1,13 +1,13 @@
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
-using System.Diagnostics.CodeAnalysis;
-using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;
 
@@ -240,7 +240,7 @@ internal static class AccountingBridgeTestData
         using var context = factory.CreateContext();
         seed(context.AccountingBridges.Single(x => x.InvoiceId == invoiceId));
         var session = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == invoiceId);
-        if (session is not null) session.AttemptVersion = checked(session.AttemptVersion + 1);
+        session?.AttemptVersion = checked(session.AttemptVersion + 1);
         context.SaveChanges();
     }
 

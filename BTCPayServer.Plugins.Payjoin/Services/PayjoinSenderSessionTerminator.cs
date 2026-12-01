@@ -1,10 +1,10 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
 using NBitcoin;
 using NBXplorer;
-using System;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

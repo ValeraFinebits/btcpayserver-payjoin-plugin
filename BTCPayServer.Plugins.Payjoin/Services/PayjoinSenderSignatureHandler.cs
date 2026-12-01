@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
@@ -5,10 +9,6 @@ using Microsoft.Extensions.Logging;
 using NBitcoin;
 using NBXplorer;
 using Payjoin;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -20,7 +20,12 @@ namespace BTCPayServer.Plugins.Payjoin.Services;
 /// The poller is the sole driver: it recovers signatures after restarts and observes cancellation
 /// and expiry without depending on in-memory events or racing a separate signature listener.
 /// </summary>
-internal sealed class PayjoinSenderSignatureHandler
+internal sealed class PayjoinSenderSignatureHandler(
+    PayjoinSenderSessionStore senderSessionStore,
+    PendingTransactionService pendingTransactionService,
+    BTCPayNetworkProvider networkProvider,
+    ExplorerClientProvider explorerClientProvider,
+    ILogger<PayjoinSenderSignatureHandler> logger)
 {
     private static readonly Action<ILogger, string, Exception?> LogSessionStarted =
         LoggerMessage.Define<string>(LogLevel.Information, new EventId(1, nameof(LogSessionStarted)),
@@ -38,25 +43,11 @@ internal sealed class PayjoinSenderSignatureHandler
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(4, nameof(LogSessionAbandoned)),
             "Payjoin sender session {SenderSessionId} will never be signed: {Reason}");
 
-    private readonly PayjoinSenderSessionStore _senderSessionStore;
-    private readonly PendingTransactionService _pendingTransactionService;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-    private readonly ILogger<PayjoinSenderSignatureHandler> _logger;
-
-    public PayjoinSenderSignatureHandler(
-        PayjoinSenderSessionStore senderSessionStore,
-        PendingTransactionService pendingTransactionService,
-        BTCPayNetworkProvider networkProvider,
-        ExplorerClientProvider explorerClientProvider,
-        ILogger<PayjoinSenderSignatureHandler> logger)
-    {
-        _senderSessionStore = senderSessionStore;
-        _pendingTransactionService = pendingTransactionService;
-        _networkProvider = networkProvider;
-        _explorerClientProvider = explorerClientProvider;
-        _logger = logger;
-    }
+    private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
+    private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly ILogger<PayjoinSenderSignatureHandler> _logger = logger;
 
     /// <summary>
     /// Brings every waiting session back in line with the pending transaction it waits on. This

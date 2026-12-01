@@ -1,9 +1,9 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using BTCPayServer.Logging;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests.Services;

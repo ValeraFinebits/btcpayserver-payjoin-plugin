@@ -1,9 +1,3 @@
-using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
-using BTCPayServer.Plugins.Payjoin.Data;
-using BTCPayServer.Services.Wallets;
-using Microsoft.Extensions.Logging;
-using NBitcoin;
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -11,10 +5,26 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Data;
+using BTCPayServer.Services.Wallets;
+using Microsoft.Extensions.Logging;
+using NBitcoin;
+using Payjoin;
+using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverSessionProcessor : IPayjoinReceiverSessionProcessor
+internal sealed class PayjoinReceiverSessionProcessor(
+    PayjoinReceiverSessionStore sessionStore,
+    IPayjoinReceiverSessionGuard sessionGuard,
+    IPayjoinReceiverStateProcessor stateProcessor,
+    IPayjoinReceiverOutputBuilder outputBuilder,
+    IPayjoinReceiverInputSelector inputSelector,
+    IPayjoinAccountingBridgeService accountingBridgeService,
+    IPayjoinReceiverProposalFinalizer proposalFinalizer,
+    BTCPayNetworkProvider networkProvider,
+    ILogger<PayjoinReceiverSessionProcessor> logger,
+    IPayjoinOriginalTransactionValidator originalValidator) : IPayjoinReceiverSessionProcessor
 {
     internal const int MaxConcurrentReceiverSessions = 16;
     internal const int MaxConcurrentMailboxPolls = 8;
@@ -54,40 +64,16 @@ internal sealed class PayjoinReceiverSessionProcessor : IPayjoinReceiverSessionP
         LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(20, nameof(LogPayjoinReceiverOriginalCheckDeferred)),
             "Original transaction check deferred for {InvoiceId}; will retry: {Reason}");
 
-    private readonly PayjoinReceiverSessionStore _sessionStore;
-    private readonly IPayjoinReceiverSessionGuard _sessionGuard;
-    private readonly IPayjoinReceiverStateProcessor _stateProcessor;
-    private readonly IPayjoinReceiverOutputBuilder _outputBuilder;
-    private readonly IPayjoinReceiverInputSelector _inputSelector;
-    private readonly IPayjoinAccountingBridgeService _accountingBridgeService;
-    private readonly IPayjoinReceiverProposalFinalizer _proposalFinalizer;
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly ILogger<PayjoinReceiverSessionProcessor> _logger;
-    private readonly IPayjoinOriginalTransactionValidator _originalValidator;
-
-    public PayjoinReceiverSessionProcessor(
-        PayjoinReceiverSessionStore sessionStore,
-        IPayjoinReceiverSessionGuard sessionGuard,
-        IPayjoinReceiverStateProcessor stateProcessor,
-        IPayjoinReceiverOutputBuilder outputBuilder,
-        IPayjoinReceiverInputSelector inputSelector,
-        IPayjoinAccountingBridgeService accountingBridgeService,
-        IPayjoinReceiverProposalFinalizer proposalFinalizer,
-        BTCPayNetworkProvider networkProvider,
-        ILogger<PayjoinReceiverSessionProcessor> logger,
-        IPayjoinOriginalTransactionValidator originalValidator)
-    {
-        _sessionStore = sessionStore;
-        _sessionGuard = sessionGuard;
-        _stateProcessor = stateProcessor;
-        _outputBuilder = outputBuilder;
-        _inputSelector = inputSelector;
-        _accountingBridgeService = accountingBridgeService;
-        _proposalFinalizer = proposalFinalizer;
-        _networkProvider = networkProvider;
-        _logger = logger;
-        _originalValidator = originalValidator;
-    }
+    private readonly PayjoinReceiverSessionStore _sessionStore = sessionStore;
+    private readonly IPayjoinReceiverSessionGuard _sessionGuard = sessionGuard;
+    private readonly IPayjoinReceiverStateProcessor _stateProcessor = stateProcessor;
+    private readonly IPayjoinReceiverOutputBuilder _outputBuilder = outputBuilder;
+    private readonly IPayjoinReceiverInputSelector _inputSelector = inputSelector;
+    private readonly IPayjoinAccountingBridgeService _accountingBridgeService = accountingBridgeService;
+    private readonly IPayjoinReceiverProposalFinalizer _proposalFinalizer = proposalFinalizer;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly ILogger<PayjoinReceiverSessionProcessor> _logger = logger;
+    private readonly IPayjoinOriginalTransactionValidator _originalValidator = originalValidator;
 
     public async Task ProcessTickAsync(CancellationToken stoppingToken)
     {

@@ -1,4 +1,6 @@
-using AuthenticationSchemes = BTCPayServer.Abstractions.Constants.AuthenticationSchemes;
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Data;
@@ -18,10 +20,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using System.Net;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
 using Xunit;
+using AuthenticationSchemes = BTCPayServer.Abstractions.Constants.AuthenticationSchemes;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;
 

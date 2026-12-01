@@ -1,8 +1,8 @@
+using System.Collections.Concurrent;
 using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Wallets;
 using Payjoin;
-using System.Collections.Concurrent;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 

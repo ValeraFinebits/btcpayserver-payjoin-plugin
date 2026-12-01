@@ -1,6 +1,6 @@
-using BTCPayServer.Client.Models;
 using System;
 using System.Collections.Generic;
+using BTCPayServer.Client.Models;
 
 namespace BTCPayServer.Plugins.Payjoin.Data;
 

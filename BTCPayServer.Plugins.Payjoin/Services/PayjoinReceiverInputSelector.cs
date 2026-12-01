@@ -1,28 +1,21 @@
-using BTCPayServer.Services.Wallets;
-using Payjoin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using Payjoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverInputSelector : IPayjoinReceiverInputSelector
+internal sealed class PayjoinReceiverInputSelector(
+    IPayjoinReceiverWalletAdapter walletAdapter,
+    IPayjoinReceiverInputProposalOperations proposalOperations,
+    PayjoinReceiverSessionStore sessionStore) : IPayjoinReceiverInputSelector
 {
-    private readonly IPayjoinReceiverWalletAdapter _walletAdapter;
-    private readonly IPayjoinReceiverInputProposalOperations _proposalOperations;
-    private readonly PayjoinReceiverSessionStore _sessionStore;
-
-    public PayjoinReceiverInputSelector(
-        IPayjoinReceiverWalletAdapter walletAdapter,
-        IPayjoinReceiverInputProposalOperations proposalOperations,
-        PayjoinReceiverSessionStore sessionStore)
-    {
-        _walletAdapter = walletAdapter;
-        _proposalOperations = proposalOperations;
-        _sessionStore = sessionStore;
-    }
+    private readonly IPayjoinReceiverWalletAdapter _walletAdapter = walletAdapter;
+    private readonly IPayjoinReceiverInputProposalOperations _proposalOperations = proposalOperations;
+    private readonly PayjoinReceiverSessionStore _sessionStore = sessionStore;
 
     public async Task<ReceiverInputContributionResult> TryContributeInputsAsync(
         WantsInputs proposal,

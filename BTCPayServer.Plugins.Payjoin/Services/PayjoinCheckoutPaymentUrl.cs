@@ -1,9 +1,9 @@
-using BTCPayServer.Plugins.Payjoin.Models;
-using Microsoft.Extensions.Hosting;
 using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Models;
+using Microsoft.Extensions.Hosting;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

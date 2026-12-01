@@ -1,38 +1,38 @@
+using System.Net;
+using System.Security.Claims;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Client;
 using BTCPayServer.Configuration;
-using BTCPayServer.Services;
-using BTCPayServer.Services.Stores;
-using BTCPayServer.Services.Wallets;
 using BTCPayServer.Data;
-using BTCPayServer.Logging;
 using BTCPayServer.HostedServices;
-using NBXplorer.Models;
+using BTCPayServer.Logging;
 using BTCPayServer.Payments;
-using BTCPayServer.Services.Invoices;
-using NBXplorer.DerivationStrategy;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
+using BTCPayServer.Services;
+using BTCPayServer.Services.Invoices;
+using BTCPayServer.Services.Stores;
+using BTCPayServer.Services.Wallets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NBitcoin;
 using NBXplorer;
+using NBXplorer.DerivationStrategy;
+using NBXplorer.Models;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using NSubstitute;
-using System.Security.Claims;
-using System.Net;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;
@@ -123,7 +123,8 @@ public class UIPayjoinOverviewControllerTests
         var store = controller.HttpContext.GetNavStoreData()!;
         store.SetPaymentMethodConfig(handler, new DerivationSchemeSettings
         {
-            IsHotWallet = hot, Source = source,
+            IsHotWallet = hot,
+            Source = source,
             AccountDerivation = accountAvailable ? bitcoin.DerivationStrategyFactory.CreateDirectDerivationStrategy(
                 new ExtKey().Neuter(), new DerivationStrategyOptions()) : null!
         });
@@ -197,7 +198,8 @@ public class UIPayjoinOverviewControllerTests
         store.SetStoreBlob(new StoreBlob { PayJoinEnabled = true });
         store.SetPaymentMethodConfig(handler, new DerivationSchemeSettings
         {
-            IsHotWallet = true, Source = "ImportedSeed",
+            IsHotWallet = true,
+            Source = "ImportedSeed",
             AccountDerivation = bitcoin.DerivationStrategyFactory.CreateDirectDerivationStrategy(
                 new ExtKey().Neuter(), new DerivationStrategyOptions { ScriptPubKeyType = ScriptPubKeyType.Segwit })
         });
@@ -259,7 +261,8 @@ public class UIPayjoinOverviewControllerTests
         using var controller = context.CreateController(new PaymentMethodHandlerDictionary([handler]));
         controller.HttpContext.GetNavStoreData()!.SetPaymentMethodConfig(handler, new DerivationSchemeSettings
         {
-            IsHotWallet = true, Source = source,
+            IsHotWallet = true,
+            Source = source,
             AccountDerivation = bitcoin.DerivationStrategyFactory.CreateDirectDerivationStrategy(
                 new ExtKey().Neuter(), new DerivationStrategyOptions { ScriptPubKeyType = ScriptPubKeyType.Segwit })
         });

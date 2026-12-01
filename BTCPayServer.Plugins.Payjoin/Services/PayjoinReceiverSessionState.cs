@@ -1,9 +1,9 @@
-using BTCPayServer.Client.Models;
-using NBitcoin;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using BTCPayServer.Client.Models;
+using NBitcoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

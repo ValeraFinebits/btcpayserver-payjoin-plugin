@@ -704,14 +704,9 @@ public class PayjoinAccountingPaymentServiceTests
         }
     }
 
-    private sealed class InMemoryPaymentWorld : IPayjoinInvoiceLookup, IPayjoinPlatformPaymentRecorder
+    private sealed class InMemoryPaymentWorld(InvoiceEntity invoice) : IPayjoinInvoiceLookup, IPayjoinPlatformPaymentRecorder
     {
-        private readonly InvoiceEntity _invoice;
-
-        public InMemoryPaymentWorld(InvoiceEntity invoice)
-        {
-            _invoice = invoice;
-        }
+        private readonly InvoiceEntity _invoice = invoice;
 
         public List<PaymentData> Rows { get; } = [];
 

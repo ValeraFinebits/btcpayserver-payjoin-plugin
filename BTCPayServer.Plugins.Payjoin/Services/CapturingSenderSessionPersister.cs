@@ -1,5 +1,5 @@
-using Payjoin;
 using System.Collections.Generic;
+using Payjoin;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 

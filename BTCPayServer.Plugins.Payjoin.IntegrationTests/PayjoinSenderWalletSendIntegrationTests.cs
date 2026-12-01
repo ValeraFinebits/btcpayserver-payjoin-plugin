@@ -1,10 +1,10 @@
+using BTCPayServer.Data;
 using BTCPayServer.Plugins.Payjoin.Controllers;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Plugins.Wallets.Views.ViewModels;
-using BTCPayServer.Data;
 using BTCPayServer.Services;
 using BTCPayServer.Tests;
 using BTCPayServer.Tests.Mocks;
@@ -23,13 +23,9 @@ namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 /// the plugin's own page survived a green suite.
 /// </summary>
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinSenderWalletSendIntegrationTests : UnitTestBase
+public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private static readonly BTCPayServer.Abstractions.RequestBaseUrl TestRequestBaseUrl = BTCPayServer.Abstractions.RequestBaseUrl.FromUrl(new Uri("http://127.0.0.1/"));
-
-    public PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact]
     [Trait("Integration", "Integration")]

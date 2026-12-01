@@ -1,3 +1,4 @@
+using System.Data.Common;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.Services;
@@ -10,7 +11,6 @@ using Microsoft.Extensions.Options;
 using NBitcoin;
 using Npgsql;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
-using System.Data.Common;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 

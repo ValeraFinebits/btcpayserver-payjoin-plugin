@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Data;
 using BTCPayServer.Payments;
 using BTCPayServer.Services.Invoices;
@@ -6,31 +10,19 @@ using BTCPayServer.Services.Wallets;
 using NBitcoin;
 using NBXplorer;
 using Payjoin;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverProposalSigner : IPayjoinReceiverProposalSigner
+internal sealed class PayjoinReceiverProposalSigner(
+    BTCPayNetworkProvider networkProvider,
+    StoreRepository storeRepository,
+    PaymentMethodHandlerDictionary handlers,
+    ExplorerClientProvider explorerClientProvider) : IPayjoinReceiverProposalSigner
 {
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly StoreRepository _storeRepository;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-
-    public PayjoinReceiverProposalSigner(
-        BTCPayNetworkProvider networkProvider,
-        StoreRepository storeRepository,
-        PaymentMethodHandlerDictionary handlers,
-        ExplorerClientProvider explorerClientProvider)
-    {
-        _networkProvider = networkProvider;
-        _storeRepository = storeRepository;
-        _handlers = handlers;
-        _explorerClientProvider = explorerClientProvider;
-    }
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
 
     public async Task<ProcessPsbt> CreateContributedInputSignerAsync(
         string storeId,
@@ -51,13 +43,7 @@ internal sealed class PayjoinReceiverProposalSigner : IPayjoinReceiverProposalSi
         var signingKeyStr = await client.GetMetadataAsync<string>(
             derivationScheme.AccountDerivation,
             WellknownMetadataKeys.MasterHDKey,
-            cancellationToken).ConfigureAwait(false);
-
-        if (signingKeyStr is null)
-        {
-            throw new InvalidOperationException("Wallet seed not available");
-        }
-
+            cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("Wallet seed not available");
         var signingKey = ExtKey.Parse(signingKeyStr, network.NBitcoinNetwork);
         var signingKeySettings = derivationScheme.GetAccountKeySettingsFromRoot(signingKey) ?? throw new InvalidOperationException("Wallet key settings not available");
         var rootedKeyPath = signingKeySettings.GetRootedKeyPath() ?? throw new InvalidOperationException("Wallet key path mismatch");

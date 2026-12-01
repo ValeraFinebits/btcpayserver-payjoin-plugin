@@ -1,9 +1,9 @@
-using BTCPayServer.Services.Wallets;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
 using PayjoinInputPair = global::Payjoin.InputPair;
 using PayjoinOutPoint = global::Payjoin.OutPoint;
 using PayjoinTxOut = global::Payjoin.TxOut;
@@ -25,18 +25,12 @@ internal interface IPayjoinReceiverWalletAdapter
         CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinReceiverWalletAdapter : IPayjoinReceiverWalletAdapter
+internal sealed class PayjoinReceiverWalletAdapter(
+    BTCPayNetworkProvider networkProvider,
+    PayjoinAvailabilityService availabilityService) : IPayjoinReceiverWalletAdapter
 {
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly PayjoinAvailabilityService _availabilityService;
-
-    public PayjoinReceiverWalletAdapter(
-        BTCPayNetworkProvider networkProvider,
-        PayjoinAvailabilityService availabilityService)
-    {
-        _networkProvider = networkProvider;
-        _availabilityService = availabilityService;
-    }
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly PayjoinAvailabilityService _availabilityService = availabilityService;
 
     public async Task<IReadOnlyList<PayjoinReceiverInputCandidate>> GetInputCandidatesAsync(
         string storeId,

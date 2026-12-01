@@ -14,13 +14,9 @@ using SystemUri = System.Uri;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinSenderTickConcurrencyIntegrationTests : UnitTestBase
+public class PayjoinSenderTickConcurrencyIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private static readonly RequestBaseUrl TestRequestBaseUrl = RequestBaseUrl.FromUrl(new SystemUri("http://127.0.0.1/"));
-
-    public PayjoinSenderTickConcurrencyIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact]
     [Trait("Integration", "Integration")]

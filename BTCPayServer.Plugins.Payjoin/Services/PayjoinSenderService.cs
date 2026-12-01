@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BTCPayServer.Abstractions;
 using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
@@ -11,11 +16,6 @@ using NBitcoin;
 using NBXplorer;
 using NBXplorer.Models;
 using Payjoin;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -48,7 +48,16 @@ internal sealed record PayjoinSenderStartResult(
 /// original transaction never touches the network here; it is the fallback the poller broadcasts
 /// when the payjoin does not complete.
 /// </summary>
-public sealed class PayjoinSenderService
+public sealed class PayjoinSenderService(
+    BTCPayNetworkProvider networkProvider,
+    StoreRepository storeRepository,
+    PaymentMethodHandlerDictionary handlers,
+    ExplorerClientProvider explorerClientProvider,
+    IFeeProviderFactory feeProviderFactory,
+    PayjoinSenderSessionStore senderSessionStore,
+    PendingTransactionService pendingTransactionService,
+    PayjoinSessionBuildLock sessionBuildLock,
+    ILogger<PayjoinSenderService> logger)
 {
     // Rate for older sessions that recorded no fee rate, expressed the way the library wants
     // it: 250 sat/kWU equals 1 sat/vB.
@@ -87,37 +96,15 @@ public sealed class PayjoinSenderService
             new EventId(2, nameof(LogSenderSessionAwaitingSignature)),
             "Payjoin sender session {SenderSessionId} waits for a signature on pending transaction {PendingTransactionId}");
 
-    private readonly BTCPayNetworkProvider _networkProvider;
-    private readonly StoreRepository _storeRepository;
-    private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly ExplorerClientProvider _explorerClientProvider;
-    private readonly IFeeProviderFactory _feeProviderFactory;
-    private readonly PayjoinSenderSessionStore _senderSessionStore;
-    private readonly PendingTransactionService _pendingTransactionService;
-    private readonly PayjoinSessionBuildLock _sessionBuildLock;
-    private readonly ILogger<PayjoinSenderService> _logger;
-
-    public PayjoinSenderService(
-        BTCPayNetworkProvider networkProvider,
-        StoreRepository storeRepository,
-        PaymentMethodHandlerDictionary handlers,
-        ExplorerClientProvider explorerClientProvider,
-        IFeeProviderFactory feeProviderFactory,
-        PayjoinSenderSessionStore senderSessionStore,
-        PendingTransactionService pendingTransactionService,
-        PayjoinSessionBuildLock sessionBuildLock,
-        ILogger<PayjoinSenderService> logger)
-    {
-        _networkProvider = networkProvider;
-        _storeRepository = storeRepository;
-        _handlers = handlers;
-        _explorerClientProvider = explorerClientProvider;
-        _feeProviderFactory = feeProviderFactory;
-        _senderSessionStore = senderSessionStore;
-        _pendingTransactionService = pendingTransactionService;
-        _sessionBuildLock = sessionBuildLock;
-        _logger = logger;
-    }
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
+    private readonly StoreRepository _storeRepository = storeRepository;
+    private readonly PaymentMethodHandlerDictionary _handlers = handlers;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly IFeeProviderFactory _feeProviderFactory = feeProviderFactory;
+    private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
+    private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
+    private readonly PayjoinSessionBuildLock _sessionBuildLock = sessionBuildLock;
+    private readonly ILogger<PayjoinSenderService> _logger = logger;
 
     /// <param name="selectedInputs">
     /// The coins the operator picked, when they came through BTCPay's own send screen with coin

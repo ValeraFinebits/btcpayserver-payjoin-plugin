@@ -1,3 +1,4 @@
+using System.Reflection;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Client;
 using BTCPayServer.Client.Models;
@@ -12,7 +13,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
-using System.Reflection;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;

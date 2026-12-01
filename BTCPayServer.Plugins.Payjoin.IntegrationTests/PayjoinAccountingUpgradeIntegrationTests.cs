@@ -21,12 +21,8 @@ using SpeedPolicy = BTCPayServer.Client.Models.SpeedPolicy;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinAccountingUpgradeIntegrationTests : UnitTestBase
+public class PayjoinAccountingUpgradeIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinAccountingUpgradeIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task LegacyBridgeSurvivesMigrationAndReconcilesWithoutDerivationMetadata()

@@ -1,8 +1,8 @@
+using System.Diagnostics;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Payjoin;
-using System.Diagnostics;
 using Xunit;
 using SystemUri = System.Uri;
 

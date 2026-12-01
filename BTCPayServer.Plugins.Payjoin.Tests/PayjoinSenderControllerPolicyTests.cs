@@ -1,8 +1,8 @@
+using System.Reflection;
 using BTCPayServer.Plugins.Payjoin.Controllers;
 using BTCPayServer.Plugins.Wallets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using System.Reflection;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests;

@@ -26,12 +26,8 @@ using Xunit;
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinPluginIntegrationTests : UnitTestBase
+public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinPluginIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task CreateInvoiceAndPayItThroughTheCheckoutModelWithExternalPayer()

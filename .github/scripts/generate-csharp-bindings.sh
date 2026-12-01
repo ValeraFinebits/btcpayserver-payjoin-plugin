@@ -2,19 +2,19 @@
 set -euo pipefail
 
 case "$(uname -s)" in
-    Darwin)
-        lib_name=libpayjoin_ffi.dylib
-        ;;
-    Linux)
-        lib_name=libpayjoin_ffi.so
-        ;;
-    MINGW*|MSYS*|CYGWIN*)
-        lib_name=payjoin_ffi.dll
-        ;;
-    *)
-        echo "Unsupported OS: $(uname -s)" >&2
-        exit 1
-        ;;
+  Darwin)
+    lib_name=libpayjoin_ffi.dylib
+    ;;
+  Linux)
+    lib_name=libpayjoin_ffi.so
+    ;;
+  MINGW*|MSYS*|CYGWIN*)
+    lib_name=payjoin_ffi.dll
+    ;;
+  *)
+    echo "Unsupported OS: $(uname -s)" >&2
+    exit 1
+    ;;
 esac
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,19 +25,19 @@ profile="${PAYJOIN_FFI_PROFILE:-dev}"
 payjoin_ffi_features="${PAYJOIN_FFI_FEATURES-_test-utils}"
 generator_features="csharp"
 if [[ -n "$payjoin_ffi_features" ]]; then
-    generator_features="$generator_features,$payjoin_ffi_features"
+  generator_features="$generator_features,$payjoin_ffi_features"
 fi
 
 case "$profile" in
-    dev)
-        target_profile_dir=debug
-        ;;
-    release)
-        target_profile_dir=release
-        ;;
-    *)
-        target_profile_dir="$profile"
-        ;;
+  dev)
+    target_profile_dir=debug
+    ;;
+  release)
+    target_profile_dir=release
+    ;;
+  *)
+    target_profile_dir="$profile"
+    ;;
 esac
 
 cd "$ffi_dir"
@@ -49,8 +49,8 @@ mkdir -p csharp/src
 rm -f csharp/src/*.cs
 
 UNIFFI_BINDGEN_LANGUAGE=csharp cargo run --features "$generator_features" --profile "$profile" --bin uniffi-bindgen -- \
-    --library "../target/$target_profile_dir/$lib_name" \
-    --out-dir csharp/src/
+  --library "../target/$target_profile_dir/$lib_name" \
+  --out-dir csharp/src/
 
 mkdir -p csharp/lib
 cp "../target/$target_profile_dir/$lib_name" "csharp/lib/$lib_name"

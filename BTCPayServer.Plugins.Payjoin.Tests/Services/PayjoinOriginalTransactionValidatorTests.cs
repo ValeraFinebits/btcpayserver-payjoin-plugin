@@ -1,9 +1,9 @@
 using System.Net;
 using BTCPayServer.Logging;
 using BTCPayServer.Plugins.Payjoin.Services;
-using NBXplorer;
 using NBitcoin;
 using NBitcoin.RPC;
+using NBXplorer;
 using Newtonsoft.Json.Linq;
 using Xunit;
 

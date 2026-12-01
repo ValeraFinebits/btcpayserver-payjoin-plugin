@@ -14,12 +14,8 @@ namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 /// pass against code whose constraints are broken or missing.
 /// </summary>
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public class PayjoinSenderConcurrencyIntegrationTests : UnitTestBase
+public class PayjoinSenderConcurrencyIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
-    public PayjoinSenderConcurrencyIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
-
     [Fact]
     [Trait("Integration", "Integration")]
     public async Task TwoSubmissionsOfOneUriCreateOneSession()

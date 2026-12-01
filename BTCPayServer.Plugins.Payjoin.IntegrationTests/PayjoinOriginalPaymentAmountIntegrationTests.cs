@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Payments;
 using BTCPayServer.Payments.Bitcoin;
@@ -8,25 +8,21 @@ using BTCPayServer.Plugins.Payjoin.Services;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Wallets;
 using BTCPayServer.Tests;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NBitcoin;
-using System.Collections.Concurrent;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Payjoin.IntegrationTests;
 
 [Collection(nameof(NonParallelizableCollectionDefinition))]
-public sealed class PayjoinOriginalPaymentAmountIntegrationTests : UnitTestBase
+public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelper helper) : UnitTestBase(helper)
 {
     private const decimal InvoicePrice = 0.1m;
     private const decimal PriorPartialPayment = 0.03m;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan OutcomeTimeout = TimeSpan.FromSeconds(40);
-
-    public PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelper helper) : base(helper)
-    {
-    }
 
     [Fact]
     [Trait("Integration", "Integration")]

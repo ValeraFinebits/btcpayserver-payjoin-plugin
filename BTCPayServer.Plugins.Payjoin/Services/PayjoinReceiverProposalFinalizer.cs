@@ -1,36 +1,27 @@
-using BTCPayServer.Plugins.Payjoin.Data;
-using BTCPayServer.Services.Wallets;
-using NBitcoin;
-using Payjoin;
 using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Data;
+using BTCPayServer.Services.Wallets;
+using NBitcoin;
+using Payjoin;
 using SystemUri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
-internal sealed class PayjoinReceiverProposalFinalizer : IPayjoinReceiverProposalFinalizer
+internal sealed class PayjoinReceiverProposalFinalizer(
+    IPayjoinReceiverRelayRequestSender relayRequestSender,
+    IPayjoinReceiverProposalSigner proposalSigner,
+    IPayjoinAccountingBridgeService accountingBridgeService,
+    PayjoinReceiverSessionStore sessionStore,
+    BTCPayNetworkProvider networkProvider) : IPayjoinReceiverProposalFinalizer
 {
-    private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender;
-    private readonly IPayjoinReceiverProposalSigner _proposalSigner;
-    private readonly IPayjoinAccountingBridgeService _accountingBridgeService;
-    private readonly PayjoinReceiverSessionStore _sessionStore;
-    private readonly BTCPayNetworkProvider _networkProvider;
-
-    public PayjoinReceiverProposalFinalizer(
-        IPayjoinReceiverRelayRequestSender relayRequestSender,
-        IPayjoinReceiverProposalSigner proposalSigner,
-        IPayjoinAccountingBridgeService accountingBridgeService,
-        PayjoinReceiverSessionStore sessionStore,
-        BTCPayNetworkProvider networkProvider)
-    {
-        _relayRequestSender = relayRequestSender;
-        _proposalSigner = proposalSigner;
-        _accountingBridgeService = accountingBridgeService;
-        _sessionStore = sessionStore;
-        _networkProvider = networkProvider;
-    }
+    private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender = relayRequestSender;
+    private readonly IPayjoinReceiverProposalSigner _proposalSigner = proposalSigner;
+    private readonly IPayjoinAccountingBridgeService _accountingBridgeService = accountingBridgeService;
+    private readonly PayjoinReceiverSessionStore _sessionStore = sessionStore;
+    private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
 
     public async Task FinalizeAsync(
         PayjoinReceiverProposalFinalizationContext context,
@@ -117,12 +108,7 @@ internal sealed class PayjoinReceiverProposalFinalizer : IPayjoinReceiverProposa
         // Normal finalization commits the proposal, expectation and history protection together.
         // Backfill older event logs before reposting; this write also protects the retained session
         // against deletion and fails if the session has already disappeared.
-        var bridge = await _accountingBridgeService.TryGetByInvoiceIdAsync(context.InvoiceId, cancellationToken).ConfigureAwait(false);
-        if (bridge is null)
-        {
-            throw new PayjoinAccountingReconciliationDataException("Receiver accounting bridge is missing; manual recovery required.");
-        }
-
+        var bridge = await _accountingBridgeService.TryGetByInvoiceIdAsync(context.InvoiceId, cancellationToken).ConfigureAwait(false) ?? throw new PayjoinAccountingReconciliationDataException("Receiver accounting bridge is missing; manual recovery required.");
         var btcPayNetwork = _networkProvider.GetNetwork<BTCPayNetwork>(context.CryptoCode)
             ?? throw new InvalidOperationException($"Network '{context.CryptoCode}' is not available.");
         var finalTransaction = PSBT.Parse(payjoinProposal.Psbt(), btcPayNetwork.NBitcoinNetwork).GetGlobalTransaction();
@@ -150,8 +136,7 @@ internal sealed class PayjoinReceiverProposalFinalizer : IPayjoinReceiverProposa
         CancellationToken cancellationToken)
     {
         RequireCurrentContext(context);
-        var bridge = await _accountingBridgeService.TryGetByInvoiceIdAsync(context.InvoiceId, cancellationToken).ConfigureAwait(false);
-        if (bridge is null) throw new PayjoinAccountingReconciliationDataException("Receiver accounting bridge is missing; manual recovery required.");
+        var bridge = await _accountingBridgeService.TryGetByInvoiceIdAsync(context.InvoiceId, cancellationToken).ConfigureAwait(false) ?? throw new PayjoinAccountingReconciliationDataException("Receiver accounting bridge is missing; manual recovery required.");
         RequireCurrentContext(context);
         var relayResponse = await _relayRequestSender.SendAsync(
             context.StoreId,

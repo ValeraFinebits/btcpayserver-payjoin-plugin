@@ -1,8 +1,8 @@
-using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
-using BTCPayServer.Services.Wallets;
-using Payjoin;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Wallets;
+using Payjoin;
+using ReceiverAttemptOwner = BTCPayServer.Plugins.Payjoin.Services.PayjoinReceiverSessionStore.DatabaseBackedReceiverPersister;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
 
@@ -33,25 +33,17 @@ internal interface IPayjoinReceiverProposalFinalizer
         CancellationToken cancellationToken);
 }
 
-internal sealed class PayjoinReceiverProposalFinalizationContext
+internal sealed class PayjoinReceiverProposalFinalizationContext(
+    ReceiverAttemptOwner persister,
+    string storeId,
+    string invoiceId,
+    string cryptoCode)
 {
-    public PayjoinReceiverProposalFinalizationContext(
-        ReceiverAttemptOwner persister,
-        string storeId,
-        string invoiceId,
-        string cryptoCode)
-    {
-        Persister = persister;
-        StoreId = storeId;
-        InvoiceId = invoiceId;
-        CryptoCode = cryptoCode;
-    }
+    internal ReceiverAttemptOwner Persister { get; } = persister;
 
-    internal ReceiverAttemptOwner Persister { get; }
+    internal string StoreId { get; } = storeId;
 
-    internal string StoreId { get; }
+    internal string InvoiceId { get; } = invoiceId;
 
-    internal string InvoiceId { get; }
-
-    internal string CryptoCode { get; }
+    internal string CryptoCode { get; } = cryptoCode;
 }

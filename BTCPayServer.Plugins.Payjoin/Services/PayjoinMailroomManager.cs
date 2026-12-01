@@ -1,6 +1,3 @@
-using BTCPayServer.Plugins.Payjoin.Models;
-using Microsoft.Extensions.Logging;
-using Payjoin;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -8,6 +5,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Plugins.Payjoin.Models;
+using Microsoft.Extensions.Logging;
+using Payjoin;
 using SystemUri = System.Uri;
 
 namespace BTCPayServer.Plugins.Payjoin.Services;
