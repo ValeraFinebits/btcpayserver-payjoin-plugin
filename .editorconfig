@@ -180,10 +180,17 @@ csharp_style_expression_bodied_local_functions = false:silent
 # Formatting
 dotnet_diagnostic.IDE0055.severity = error
 
+# Unnecessary suppressions
+dotnet_diagnostic.IDE0079.severity = warning
+
 # Require file-scoped namespaces in sources owned by this repository.
 [BTCPayServer.Plugins.Payjoin*/**.cs]
 csharp_style_namespace_declarations = file_scoped
 dotnet_diagnostic.IDE0161.severity = error
+
+# Detect synchronous blocking in the plugin's async code.
+[BTCPayServer.Plugins.Payjoin/**.cs]
+dotnet_diagnostic.CA1849.severity = warning
 
 # EF scaffolds migration sources and model metadata in this directory.
 [BTCPayServer.Plugins.Payjoin/Migrations/*.cs]
