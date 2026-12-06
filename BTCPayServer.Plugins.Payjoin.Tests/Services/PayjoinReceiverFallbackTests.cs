@@ -1,5 +1,6 @@
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
+using BTCPayServer.Services.Invoices;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
 using NBitcoin.RPC;
@@ -7,6 +8,7 @@ using NBXplorer.Models;
 using Payjoin;
 using Xunit;
 using InvoiceStatus = BTCPayServer.Client.Models.InvoiceStatus;
+using PaymentStatus = BTCPayServer.Data.PaymentStatus;
 
 namespace BTCPayServer.Plugins.Payjoin.Tests.Services;
 
@@ -99,6 +101,134 @@ public partial class PayjoinReceiverRelayFlowTests
         Assert.Single(fixture.Fallback.Calls);
         Assert.Equal(bridge, await fixture.BridgeService.TryGetByInvoiceIdAsync("invoice", CancellationToken.None));
         Assert.Equal(outcome is "success" or "known" ? 0 : 1, fixture.Fallback.Log.Events.Count(id => id == 1));
+    }
+
+    [Fact]
+    public async Task InvoicePaidAnotherWayClosesWithoutBroadcast()
+    {
+        using var fixture = new ReceiverFixture();
+        await PrepareBudgetCancellationAsync(fixture);
+        var bridge = await fixture.BridgeService.TryGetByInvoiceIdAsync("invoice", CancellationToken.None);
+        var original = OriginalFallback(fixture);
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) => Task.FromResult(true);
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.Closed>(fixture);
+        Assert.Empty(fixture.Fallback.Calls);
+        var check = Assert.Single(fixture.Fallback.PaymentChecks);
+        Assert.Equal("invoice", check.InvoiceId);
+        Assert.Equal(original, check.Original);
+        Assert.Equal(1, fixture.Fallback.Log.Events.Count(id => id == 3));
+        Assert.Equal(bridge, await fixture.BridgeService.TryGetByInvoiceIdAsync("invoice", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FailedInvoicePaymentLookupRetriesBeforeBroadcasting()
+    {
+        using var fixture = new ReceiverFixture();
+        await PrepareBudgetCancellationAsync(fixture);
+        var original = OriginalFallback(fixture);
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) =>
+            Task.FromException<bool>(new HttpRequestException("Injected invoice lookup failure."));
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.ReceiverPendingFallback>(fixture);
+        Assert.Empty(fixture.Fallback.Calls);
+        Assert.Single(fixture.Fallback.PaymentChecks);
+
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) => Task.FromResult(false);
+        fixture.Fallback.Clock.Advance(PayjoinReceiverStateProcessor.FallbackRetryDelay);
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.Closed>(fixture);
+        Assert.Equal(original, Assert.Single(fixture.Fallback.Calls));
+        Assert.Equal(2, fixture.Fallback.PaymentChecks.Count);
+    }
+
+    [Theory]
+    [InlineData("Settled", false)]
+    [InlineData("Expired", false)]
+    [InlineData("expiry", false)]
+    [InlineData("attempt", false)]
+    [InlineData("generation", false)]
+    [InlineData("deleted", false)]
+    [InlineData("Settled", true)]
+    [InlineData("Expired", true)]
+    [InlineData("expiry", true)]
+    [InlineData("attempt", true)]
+    [InlineData("generation", true)]
+    [InlineData("deleted", true)]
+    public async Task SessionChangeDuringInvoicePaymentLookupPreventsBroadcast(string change, bool paidOtherwise)
+    {
+        using var fixture = new ReceiverFixture();
+        await PrepareBudgetCancellationAsync(fixture);
+        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookupResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) =>
+        {
+            lookupStarted.TrySetResult();
+            return lookupResult.Task;
+        };
+
+        var tick = fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        await lookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        switch (change)
+        {
+            case "attempt":
+                using (var db = fixture.Factory.CreateContext())
+                {
+                    db.ReceiverSessions.Single().AttemptVersion++;
+                    db.SaveChanges();
+                }
+                break;
+            case "generation":
+                var address = fixture.Session().ReceiverAddress;
+                var events = fixture.Events();
+                Assert.True(fixture.Store.RemoveSession("invoice"));
+                fixture.Store.GetOrCreateSession("invoice", address, "store", DateTimeOffset.UtcNow.AddMinutes(20), events);
+                break;
+            case "deleted":
+                Assert.True(fixture.Store.RemoveSession("invoice"));
+                break;
+            default:
+                ChangeFallbackLifecycle(fixture, change, fixture.Fallback.Clock.GetUtcNow());
+                break;
+        }
+        lookupResult.SetResult(paidOtherwise);
+        await tick.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // The stale attempt neither broadcasts nor closes the session it no longer owns.
+        Assert.Single(fixture.Fallback.PaymentChecks);
+        Assert.Empty(fixture.Fallback.Calls);
+        Assert.Equal(0, fixture.Fallback.Log.Events.Count(id => id == 3));
+        if (change is not "deleted")
+            AssertReceiverState<ReceiveSession.ReceiverPendingFallback>(fixture);
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Processing, "other-onchain", true)]
+    [InlineData(PaymentStatus.Settled, "other-onchain", true)]
+    [InlineData(PaymentStatus.Processing, "lightning", true)]
+    [InlineData(PaymentStatus.Processing, "fallback", false)]
+    [InlineData(PaymentStatus.Unaccounted, "other-onchain", false)]
+    public void OnlyAnotherAccountedPaymentCountsAsPaidOtherwise(PaymentStatus status, string payment, bool expected)
+    {
+        var fallbackId = RandomUtils.GetUInt256();
+        var id = payment switch
+        {
+            "fallback" => new NBitcoin.OutPoint(fallbackId, 1).ToString(),
+            "other-onchain" => new NBitcoin.OutPoint(RandomUtils.GetUInt256(), 0).ToString(),
+            _ => Convert.ToHexString(RandomUtils.GetBytes(32))
+        };
+        // The invoice repository fills this property the same way; the setter is obsolete only for readers.
+#pragma warning disable CS0618
+        var invoice = new InvoiceEntity { Payments = [new PaymentEntity { Id = id, Status = status }] };
+#pragma warning restore CS0618
+
+        Assert.Equal(expected, PayjoinReceiverStateProcessor.HasPaymentOtherThan(invoice, fallbackId));
+        Assert.False(PayjoinReceiverStateProcessor.HasPaymentOtherThan(new InvoiceEntity(), fallbackId));
     }
 
     [Theory]
@@ -498,6 +628,14 @@ public partial class PayjoinReceiverRelayFlowTests
         {
             Calls.Add(original.ToArray());
             return RespondAsync(original, token);
+        }
+        public List<(string InvoiceId, byte[] Original)> PaymentChecks { get; } = [];
+        public Func<string, byte[], CancellationToken, Task<bool>> InvoicePaidOtherwiseAsync { get; set; }
+            = (_, _, _) => Task.FromResult(false);
+        public Task<bool> IsInvoicePaidOtherwiseAsync(string invoiceId, byte[] original, CancellationToken token)
+        {
+            PaymentChecks.Add((invoiceId, original.ToArray()));
+            return InvoicePaidOtherwiseAsync(invoiceId, original, token);
         }
     }
 

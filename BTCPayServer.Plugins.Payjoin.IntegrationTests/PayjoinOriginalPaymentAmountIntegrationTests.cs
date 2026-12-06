@@ -1090,6 +1090,7 @@ public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelp
                 tester.PayTester.GetService<PayjoinSeenInputStore>(), tester.PayTester.GetService<PayjoinMailroomManager>(),
                 validator, tester.PayTester.GetService<IPayjoinReceiverSessionGuard>(),
                 tester.PayTester.GetService<ExplorerClientProvider>(), tester.PayTester.GetService<BTCPayNetworkProvider>(),
+                tester.PayTester.GetService<InvoiceRepository>(),
                 tester.PayTester.GetService<ILogger<PayjoinReceiverStateProcessor>>());
             var processor = new PayjoinReceiverSessionProcessor(sessions,
                 tester.PayTester.GetService<IPayjoinReceiverSessionGuard>(),
