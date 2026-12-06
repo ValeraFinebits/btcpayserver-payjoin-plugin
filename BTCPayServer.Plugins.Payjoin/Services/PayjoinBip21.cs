@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using BTCPayServer.BIP78.Sender;
 using Payjoin;
 using PayjoinUri = Payjoin.Uri;
 
@@ -54,8 +53,18 @@ internal static class PayjoinBip21
         }
     }
 
+    internal const string EndpointParameterKey = "pj";
     internal const string OutputSubstitutionParameterKey = "pjos";
-    private static readonly string[] PayjoinParameterKeys = [OutputSubstitutionParameterKey, PayjoinClient.BIP21EndpointKey];
+    private static readonly string[] PayjoinParameterKeys = [OutputSubstitutionParameterKey, EndpointParameterKey];
+
+    internal static bool HasAsyncPayjoinEndpoint(string? paymentUrl)
+    {
+        return paymentUrl is not null &&
+               TryExtractPayjoinQueryParameters(paymentUrl, out var endpointParameter, out _) &&
+               System.Uri.TryCreate(System.Uri.UnescapeDataString(endpointParameter[(EndpointParameterKey.Length + 1)..]), UriKind.Absolute, out var endpoint) &&
+               endpoint.Fragment.Length > 0 &&
+               HasSupportedPayjoinEndpoint(paymentUrl);
+    }
 
     internal static bool HasSupportedPayjoinEndpoint(string paymentUrl)
     {
@@ -141,7 +150,7 @@ internal static class PayjoinBip21
 
         foreach (var segment in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (HasQueryKey(segment, PayjoinClient.BIP21EndpointKey))
+            if (HasQueryKey(segment, EndpointParameterKey))
             {
                 if (endpointParameter is not null || !HasNonEmptyQueryValue(segment))
                 {

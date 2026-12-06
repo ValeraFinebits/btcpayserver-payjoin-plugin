@@ -72,17 +72,8 @@ public class UIPayjoinSenderController : Controller
                 bindingError ?? "The form could not be read. Check the fields and try again.");
         }
 
-        // The send screen carries the URI twice. Core's PayJoinBIP21 field drives the v1 flow,
-        // which a v2 endpoint does not answer, so the extension clears it in the browser and
-        // posts the URI under its own name instead. The model's copy stays as a fallback for
-        // callers that post the form directly.
-        if (!string.IsNullOrEmpty(asyncPayjoinBip21))
-        {
-            model.PayJoinBIP21 = asyncPayjoinBip21;
-        }
-
         var walletId = new WalletId(storeId, PayjoinConstants.BitcoinCode);
-        var destination = ResolveSingleDestination(model, out var destinationError);
+        var destination = ResolveSingleDestination(model, asyncPayjoinBip21, out var destinationError);
         if (destination is null)
         {
             return RedirectWithError(storeId, walletId, destinationError!);
@@ -92,7 +83,7 @@ public class UIPayjoinSenderController : Controller
 
         var result = await _senderService.StartAsync(
             storeId,
-            model.PayJoinBIP21,
+            asyncPayjoinBip21!,
             model.FeeSatoshiPerByte,
             new BTCPayServer.Abstractions.RequestBaseUrl(Request),
             model.InputSelection ? model.SelectedInputs?.ToArray() : null,
@@ -110,7 +101,7 @@ public class UIPayjoinSenderController : Controller
     /// the first output that is not the payee, and with a second payee that output would be
     /// someone else's payment rather than this wallet's change.
     /// </summary>
-    internal static WalletSendModel.TransactionOutput? ResolveSingleDestination(WalletSendModel model, out string? error)
+    internal static WalletSendModel.TransactionOutput? ResolveSingleDestination(WalletSendModel model, string? bip21, out string? error)
     {
         if (model.InputSelection && model.SelectedInputs?.Any() is not true)
         {
@@ -122,7 +113,7 @@ public class UIPayjoinSenderController : Controller
             error = "Async payjoin does not support No change. Turn off this option to continue.";
             return null;
         }
-        if (string.IsNullOrEmpty(model.PayJoinBIP21))
+        if (string.IsNullOrWhiteSpace(bip21))
         {
             error = "This destination does not advertise async payjoin.";
             return null;
@@ -144,7 +135,7 @@ public class UIPayjoinSenderController : Controller
         // The payjoin pays what the URI says. The fields on the screen stay editable after the
         // URI resolves, so an edit there would otherwise be silently ignored.
         var uriAddress = System.Text.RegularExpressions.Regex.Match(
-            model.PayJoinBIP21, "^bitcoin:([^?]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bip21, "^bitcoin:([^?]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (uriAddress.Success &&
             !string.Equals(System.Uri.UnescapeDataString(uriAddress.Groups[1].Value), outputs[0].DestinationAddress?.Trim(), System.StringComparison.OrdinalIgnoreCase))
         {
@@ -153,7 +144,7 @@ public class UIPayjoinSenderController : Controller
         }
 
         var uriAmount = System.Text.RegularExpressions.Regex.Match(
-            model.PayJoinBIP21, "[?&]amount=([0-9.]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bip21, "[?&]amount=([0-9.]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (uriAmount.Success &&
             decimal.TryParse(uriAmount.Groups[1].Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var expectedAmount) &&
             outputs[0].Amount is decimal formAmount &&

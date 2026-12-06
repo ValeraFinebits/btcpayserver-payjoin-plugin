@@ -40,7 +40,7 @@ public class PayjoinAccountingUpgradeIntegrationTests(ITestOutputHelper helper) 
             var networkProvider = CreateNetworkProvider();
             var network = networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
             var paymentMethodId = PaymentTypes.CHAIN.GetPaymentMethodId(PayjoinConstants.BitcoinCode);
-            var handler = new BitcoinLikePaymentHandler(paymentMethodId, null!, network, null!, null!, null!, null!, null!);
+            var handler = new BitcoinLikePaymentHandler(paymentMethodId, null!, network, null!, null!, null!, null!);
             var handlers = new PaymentMethodHandlerDictionary([handler]);
             using var events = new EventAggregator(BTCPayLogs);
             var invoiceRepository = new InvoiceRepository(database.CreateContextFactory(), events);

@@ -24,6 +24,7 @@ public class PayjoinBip21Tests
         var payjoinUri = CreatePayjoinUri();
 
         Assert.True(PayjoinBip21.HasSupportedPayjoinEndpoint(payjoinUri));
+        Assert.False(PayjoinBip21.HasAsyncPayjoinEndpoint(payjoinUri));
         Assert.False(PayjoinBip21.HasSupportedPayjoinEndpoint(payjoinUri.ToUpperInvariant()));
     }
 

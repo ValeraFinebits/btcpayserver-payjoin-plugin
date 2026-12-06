@@ -1,32 +1,30 @@
 @using BTCPayServer
+@using BTCPayServer.Plugins.Payjoin.Services
 @using BTCPayServer.Plugins.Wallets.Views.ViewModels
-@using Microsoft.AspNetCore.Routing
+@using Microsoft.AspNetCore.Http
 @model WalletSendModel
-@*
-    Injected into core's wallet send screen (onchain-wallet-send), inside its form. Core already
-    resolves a pasted BIP 21 URI server-side: LoadFromBIP21 sets PayJoinBIP21 whenever the URI
-    carries a pj= endpoint. That covers both payjoin versions, but core's own flow speaks the
-    synchronous v1 protocol, so a v2 endpoint would fail there and the payment would go out plain.
-
-    This block adds the v2 route as another submit button on the same form, so the operator keeps
-    coin selection, labels, fee-rate presets, the balance and the fiat conversion.
-*@
 @{
-    // A BIP 77 pj endpoint carries its session parameters in a URI fragment. A v1 endpoint has none.
-    var isAsyncPayjoin = false;
-    if (!string.IsNullOrEmpty(Model?.PayJoinBIP21) &&
-        System.Text.RegularExpressions.Regex.Match(Model.PayJoinBIP21, "[?&]pj=([^&]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } pjMatch)
+    var request = ViewContext.HttpContext.Request;
+    var candidates = request.Query["bip21"];
+    if (HttpMethods.IsPost(request.Method) && request.HasFormContentType)
     {
-        isAsyncPayjoin = System.Uri.UnescapeDataString(pjMatch.Groups[1].Value).Contains('#', StringComparison.Ordinal);
+        var form = await request.ReadFormAsync(ViewContext.HttpContext.RequestAborted);
+        // BTCPay uses BIP21 to reload the outputs. Carry the plugin's URI separately so that
+        // postbacks for coin selection or fee settings preserve the user's edits to the form.
+        candidates = form["BIP21"];
+        if (candidates.Count == 0 || (candidates.Count == 1 && string.IsNullOrEmpty(candidates[0])))
+        {
+            candidates = form["AsyncPayjoinBip21"];
+        }
     }
 
-    var storeId = ViewContext.RouteData.Values["walletId"] as string is { } walletIdValue &&
-                  WalletId.TryParse(walletIdValue, out var walletId)
-        ? walletId.StoreId
-        : null;
+    var bip21 = candidates.Count == 1 ? candidates[0] : null;
 }
 
-@if (isAsyncPayjoin && storeId is not null)
+@if (ViewContext.RouteData.Values["walletId"] is string walletIdValue &&
+     WalletId.TryParse(walletIdValue, out var walletId) &&
+     walletId.CryptoCode == PayjoinConstants.BitcoinCode &&
+     PayjoinBip21.HasAsyncPayjoinEndpoint(bip21))
 {
     <div class="alert alert-info mt-3" id="payjoin-async-offer">
         <p text-translate="true">
@@ -35,36 +33,11 @@
             it does not. A wallet that cannot sign on the server asks for a second signature when
             the receiver answers.
         </p>
-        @* Our own copy of the URI. The script below clears core's PayJoinBIP21 field to disarm
-           the v1 flow, and that field is inside the same form this button submits, so the URI
-           has to travel under a name core does not read. *@
-        <input type="hidden" name="AsyncPayjoinBip21" value="@Model!.PayJoinBIP21" />
+        <input type="hidden" name="AsyncPayjoinBip21" value="@bip21" />
         <button type="submit" class="btn btn-primary" name="command" value="payjoin-async"
-                asp-controller="UIPayjoinSender" asp-action="SendFromWallet" asp-route-storeId="@storeId"
+                asp-area="" asp-controller="UIPayjoinSender" asp-action="SendFromWallet" asp-route-storeId="@walletId.StoreId"
                 formmethod="post" text-translate="true">
             Send as async payjoin
         </button>
     </div>
-    <script>
-        // Core renders its own payjoin field for any pj= endpoint. It drives the v1 request,
-        // which this endpoint does not answer, so core's Sign button would fail and fall back to
-        // a plain payment. The field is bound to a string, so it renders as a text input however
-        // it is styled: clear the value rather than unchecking anything, or it still submits.
-        (function () {
-            var field = document.getElementById('PayJoinBIP21');
-            if (!field) {
-                return;
-            }
-
-            field.value = '';
-            if (field.type === 'checkbox') {
-                field.checked = false;
-            }
-
-            var row = field.closest('div');
-            if (row) {
-                row.classList.add('d-none');
-            }
-        })();
-    </script>
 }

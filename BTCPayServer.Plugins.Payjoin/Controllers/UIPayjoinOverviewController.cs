@@ -6,7 +6,6 @@ using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Client;
 using BTCPayServer.Data;
-using BTCPayServer.HostedServices;
 using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Payjoin.Controllers;
 using BTCPayServer.Plugins.Payjoin.Models;
@@ -27,7 +26,6 @@ public class UIPayjoinOverviewController : Controller
     private readonly IPayjoinStoreSettingsRepository _storeSettingsRepository;
     private readonly PayjoinAvailabilityService _availabilityService;
     private readonly PaymentMethodHandlerDictionary _handlers;
-    private readonly NBXplorerDashboard _dashboard;
     private readonly BTCPayNetworkProvider _networkProvider;
     private readonly IAuthorizationService _authorizationService;
     private readonly PayjoinBridgeAttentionService _bridgeAttentionService;
@@ -39,7 +37,6 @@ public class UIPayjoinOverviewController : Controller
         IPayjoinStoreSettingsRepository storeSettingsRepository,
         PayjoinAvailabilityService availabilityService,
         PaymentMethodHandlerDictionary handlers,
-        NBXplorerDashboard dashboard,
         BTCPayNetworkProvider networkProvider,
         IAuthorizationService authorizationService,
         PayjoinBridgeAttentionService bridgeAttentionService,
@@ -48,7 +45,6 @@ public class UIPayjoinOverviewController : Controller
         _storeSettingsRepository = storeSettingsRepository;
         _availabilityService = availabilityService;
         _handlers = handlers;
-        _dashboard = dashboard;
         _networkProvider = networkProvider;
         _authorizationService = authorizationService;
         _bridgeAttentionService = bridgeAttentionService;
@@ -118,7 +114,6 @@ public class UIPayjoinOverviewController : Controller
 
         if (settings is null)
         {
-            var v1WithoutSettings = network is not null && IsPayjoinV1Effective(currentStore, network);
             return new CurrentStorePayjoinStatusViewModel(
                 currentStore.Id,
                 currentStore.StoreName,
@@ -126,9 +121,7 @@ public class UIPayjoinOverviewController : Controller
                 [],
                 false,
                 false,
-                v1WithoutSettings,
-                ResolveDefaultCheckoutMode(false, v1WithoutSettings),
-                ResolveFallbackTarget(false, v1WithoutSettings),
+                PayjoinCheckoutMode.StandardBitcoin,
                 new PayjoinCurrentStoreStatus(
                     "danger",
                     StringLocalizer["Unavailable"].Value,
@@ -162,12 +155,8 @@ public class UIPayjoinOverviewController : Controller
             }
         }
 
-        var v1FallbackEffective = network is not null && IsPayjoinV1Effective(currentStore, network);
         var allowPayjoinV2 = settings.PayjoinV2Enabled && profileStatus != PayjoinAvailabilityStatus.MerchantRequirementsUnmet;
-        var defaultCheckoutMode = ResolveDefaultCheckoutMode(allowPayjoinV2, v1FallbackEffective);
-        var fallbackTarget = ResolveFallbackTarget(allowPayjoinV2, v1FallbackEffective);
-
-        var status = ResolveStatus(settings.PayjoinV2Enabled, directoryConfigured, relayConfigured, network is not null, hasConfirmedReceiverInputs is true, v1FallbackEffective, profileStatus);
+        var status = ResolveStatus(settings.PayjoinV2Enabled, directoryConfigured, relayConfigured, network is not null, hasConfirmedReceiverInputs is true, profileStatus);
         return new CurrentStorePayjoinStatusViewModel(
             currentStore.Id,
             currentStore.StoreName,
@@ -175,9 +164,7 @@ public class UIPayjoinOverviewController : Controller
             ohttpRelayUrls,
             hasColdWallet,
             hasConfirmedReceiverInputs,
-            v1FallbackEffective,
-            defaultCheckoutMode,
-            fallbackTarget,
+            allowPayjoinV2 ? PayjoinCheckoutMode.AsyncPayjoin : PayjoinCheckoutMode.StandardBitcoin,
             status);
     }
 
@@ -187,16 +174,13 @@ public class UIPayjoinOverviewController : Controller
         bool relayConfigured,
         bool networkAvailable,
         bool hasConfirmedReceiverInputs,
-        bool v1FallbackEffective,
         PayjoinAvailabilityStatus profileStatus = PayjoinAvailabilityStatus.Active)
     {
         if (!payjoinV2Enabled)
         {
             var disabledMessage = !networkAvailable
                 ? StringLocalizer["Async Payjoin is disabled for this store. The BTC network is not available on this server, so checkout cannot serve Bitcoin payments."].Value
-                : v1FallbackEffective
-                    ? StringLocalizer["Async Payjoin is disabled for this store, so checkout serves built-in Payjoin v1 (BIP 78). Enable it in the store's Async Payjoin settings."].Value
-                    : StringLocalizer["Async Payjoin is disabled for this store, so checkout serves a standard Bitcoin payment. Enable it in the store's Async Payjoin settings."].Value;
+                : StringLocalizer["Async Payjoin is disabled for this store, so checkout serves a standard Bitcoin payment. Enable it in the store's Async Payjoin settings."].Value;
             return new PayjoinCurrentStoreStatus(
                 "secondary",
                 StringLocalizer["Disabled"].Value,
@@ -221,99 +205,28 @@ public class UIPayjoinOverviewController : Controller
 
         if (profileStatus == PayjoinAvailabilityStatus.MerchantRequirementsUnmet)
         {
-            var message = v1FallbackEffective
-                ? StringLocalizer["Async Payjoin requires a BTCPay-created or restored hot wallet used exclusively through this BTCPay/NBXplorer installation, with all used receive/change scripts of its hot signing account registered in NBXplorer. Receiver inputs were not checked. Checkout falls back to built-in Payjoin v1 (BIP 78)."].Value
-                : StringLocalizer["Async Payjoin requires a BTCPay-created or restored hot wallet used exclusively through this BTCPay/NBXplorer installation, with all used receive/change scripts of its hot signing account registered in NBXplorer. Receiver inputs were not checked. Checkout falls back to a standard Bitcoin payment."].Value;
+            var message = StringLocalizer["Async Payjoin requires a BTCPay-created or restored hot wallet used exclusively through this BTCPay/NBXplorer installation, with all used receive/change scripts of its hot signing account registered in NBXplorer. Receiver inputs were not checked. Checkout falls back to a standard Bitcoin payment."].Value;
             return new PayjoinCurrentStoreStatus("danger", StringLocalizer["Needs configuration"].Value, message);
         }
 
         if (profileStatus != PayjoinAvailabilityStatus.Active)
         {
-            var message = v1FallbackEffective
-                ? StringLocalizer["The wallet profile could not be confirmed right now. Receiver inputs were not checked. Checkout falls back to built-in Payjoin v1 (BIP 78) until the profile is available."].Value
-                : StringLocalizer["The wallet profile could not be confirmed right now. Receiver inputs were not checked. Checkout falls back to a standard Bitcoin payment until the profile is available."].Value;
+            var message = StringLocalizer["The wallet profile could not be confirmed right now. Receiver inputs were not checked. Checkout falls back to a standard Bitcoin payment until the profile is available."].Value;
             return new PayjoinCurrentStoreStatus("warning", StringLocalizer["Unavailable"].Value, message);
         }
 
         if (!hasConfirmedReceiverInputs)
         {
-            var pendingMessage = v1FallbackEffective
-                ? StringLocalizer["Async Payjoin prerequisites are configured, but there are no confirmed receiver inputs right now, so checkout falls back to built-in Payjoin v1 (BIP 78)."].Value
-                : StringLocalizer["Async Payjoin prerequisites are configured, but there are no confirmed receiver inputs right now, so checkout falls back to a standard Bitcoin payment."].Value;
             return new PayjoinCurrentStoreStatus(
                 "warning",
                 StringLocalizer["Additional requirements pending"].Value,
-                pendingMessage);
+                StringLocalizer["Async Payjoin prerequisites are configured, but there are no confirmed receiver inputs right now, so checkout falls back to a standard Bitcoin payment."].Value);
         }
 
-        var readyMessage = v1FallbackEffective
-            ? StringLocalizer["Async Payjoin prerequisites are configured. This page does not check directory or OHTTP relay reachability. Runtime failures may cause the payment to fall back to built-in Payjoin v1 (BIP 78)."].Value
-            : StringLocalizer["Async Payjoin prerequisites are configured. This page does not check directory or OHTTP relay reachability. Runtime failures may cause the payment to fall back to a standard Bitcoin payment."].Value;
         return new PayjoinCurrentStoreStatus(
             "success",
             StringLocalizer["Basic prerequisites present"].Value,
-            readyMessage);
-    }
-
-    internal bool IsPayjoinV1Effective(StoreData store, BTCPayNetwork network)
-    {
-        var blob = store.GetStoreBlob();
-        if (!blob.PayJoinEnabled || !network.SupportPayJoin)
-        {
-            return false;
-        }
-
-        var paymentMethodId = PaymentTypes.CHAIN.GetPaymentMethodId(BitcoinCode);
-        if (blob.IsExcluded(paymentMethodId))
-        {
-            return false;
-        }
-
-        DerivationSchemeSettings? derivation;
-        try
-        {
-            derivation = store.GetPaymentMethodConfig<DerivationSchemeSettings>(paymentMethodId, _handlers, false);
-        }
-        catch (Exception e) when (e is JsonException or FormatException)
-        {
-            return false;
-        }
-        if (derivation?.AccountDerivation is not { } accountDerivation)
-        {
-            return false;
-        }
-
-        var nodeSupportsTransactionCheck = _dashboard?.Get(network.CryptoCode)?.Status?.BitcoinStatus?.Capabilities?.CanSupportTransactionCheck is true;
-        return IsPayjoinV1Effective(blob.PayJoinEnabled, network.SupportPayJoin, nodeSupportsTransactionCheck, derivation.IsHotWallet, accountDerivation.ScriptPubKeyType());
-    }
-
-    internal static bool IsPayjoinV1Effective(bool payJoinEnabled, bool networkSupportsPayJoin, bool nodeSupportsTransactionCheck, bool isHotWallet, NBitcoin.ScriptPubKeyType scriptType)
-    {
-        return payJoinEnabled
-               && networkSupportsPayJoin
-               && nodeSupportsTransactionCheck
-               && isHotWallet
-               && scriptType != NBitcoin.ScriptPubKeyType.Legacy;
-    }
-
-    internal static PayjoinCheckoutMode ResolveDefaultCheckoutMode(bool payjoinV2Default, bool v1FallbackEffective)
-    {
-        if (payjoinV2Default)
-        {
-            return PayjoinCheckoutMode.AsyncPayjoin;
-        }
-
-        return v1FallbackEffective ? PayjoinCheckoutMode.PayjoinV1 : PayjoinCheckoutMode.StandardBitcoin;
-    }
-
-    internal static PayjoinCheckoutMode? ResolveFallbackTarget(bool payjoinV2Default, bool v1FallbackEffective)
-    {
-        return ResolveDefaultCheckoutMode(payjoinV2Default, v1FallbackEffective) switch
-        {
-            PayjoinCheckoutMode.AsyncPayjoin => v1FallbackEffective ? PayjoinCheckoutMode.PayjoinV1 : PayjoinCheckoutMode.StandardBitcoin,
-            PayjoinCheckoutMode.PayjoinV1 => PayjoinCheckoutMode.StandardBitcoin,
-            _ => null
-        };
+            StringLocalizer["Async Payjoin prerequisites are configured. This page does not check directory or OHTTP relay reachability. Runtime failures may cause the payment to fall back to a standard Bitcoin payment."].Value);
     }
 }
 
@@ -339,9 +252,7 @@ public sealed class CurrentStorePayjoinStatusViewModel(
     IReadOnlyList<Uri> ohttpRelayUrls,
     bool hasColdWallet,
     bool? hasConfirmedReceiverInputs,
-    bool v1FallbackEffective,
     PayjoinCheckoutMode defaultCheckoutMode,
-    PayjoinCheckoutMode? fallbackTarget,
     PayjoinCurrentStoreStatus status)
 {
     public string StoreId { get; } = storeId;
@@ -356,11 +267,11 @@ public sealed class CurrentStorePayjoinStatusViewModel(
 
     public bool? HasConfirmedReceiverInputs { get; } = hasConfirmedReceiverInputs;
 
-    public bool V1FallbackEffective { get; } = v1FallbackEffective;
-
     public PayjoinCheckoutMode DefaultCheckoutMode { get; } = defaultCheckoutMode;
 
-    public PayjoinCheckoutMode? FallbackTarget { get; } = fallbackTarget;
+    public PayjoinCheckoutMode? FallbackTarget => DefaultCheckoutMode == PayjoinCheckoutMode.AsyncPayjoin
+        ? PayjoinCheckoutMode.StandardBitcoin
+        : null;
 
     public PayjoinCurrentStoreStatus Status { get; } = status;
 }
@@ -370,6 +281,5 @@ public sealed record PayjoinCurrentStoreStatus(string Severity, string Title, st
 public enum PayjoinCheckoutMode
 {
     AsyncPayjoin,
-    PayjoinV1,
     StandardBitcoin
 }

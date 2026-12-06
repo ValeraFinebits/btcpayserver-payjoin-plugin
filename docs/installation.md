@@ -3,7 +3,7 @@
 > [!WARNING]
 > Test on a separate BTCPay Server instance with funds you can afford to lose. This alpha can disrupt payments or lose funds; a separate store on a production instance is not isolation.
 
-Installation requires server administrator access and BTCPay Server 2.4.0 or later.
+Installation requires server administrator access and BTCPay Server 2.5.0 or later.
 
 ## Install
 
@@ -32,9 +32,7 @@ Async Payjoin supports hot wallets created or restored through BTCPay when the w
 
    ![Store Settings menu with Async Payjoin selected and its settings page open](images/05-store-settings-menu.png)
 
-3. Open **Wallets → Bitcoin → Settings**, turn off **Enable Payjoin/P2EP**, and save. This prevents checkout's built-in Payjoin v1 fallback. Then open **Plugins → Async Payjoin** in the left sidebar and check for **Basic prerequisites present** and confirmed receiver inputs. The overview does not test directory or relay reachability.
-
-   ![Bitcoin wallet Settings menu and disabled Enable Payjoin/P2EP switch](images/06-wallet-payjoin-setting.png)
+3. Open **Plugins → Async Payjoin** in the left sidebar and check for **Basic prerequisites present** and confirmed receiver inputs. The overview does not test directory or relay reachability.
 
 ## Test a payment
 

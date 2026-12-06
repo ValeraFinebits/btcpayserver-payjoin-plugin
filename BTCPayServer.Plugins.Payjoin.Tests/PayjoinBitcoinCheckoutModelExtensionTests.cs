@@ -59,6 +59,7 @@ public class PayjoinBitcoinCheckoutModelExtensionTests
         using var parsed = global::Payjoin.Uri.Parse(payjoinUri);
         using var supported = parsed.CheckPjSupported();
         Assert.Contains("#EX1", supported.PjEndpoint(), StringComparison.Ordinal);
+        Assert.True(PayjoinBip21.HasAsyncPayjoinEndpoint(payjoinUri));
 
         PayjoinBitcoinCheckoutModelExtension.ApplyPayjoinPaymentUrl(model, payjoinUri);
 
