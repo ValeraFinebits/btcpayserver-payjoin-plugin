@@ -148,6 +148,66 @@ public partial class PayjoinReceiverRelayFlowTests
     }
 
     [Theory]
+    [InlineData("Settled", false)]
+    [InlineData("Expired", false)]
+    [InlineData("expiry", false)]
+    [InlineData("attempt", false)]
+    [InlineData("generation", false)]
+    [InlineData("deleted", false)]
+    [InlineData("Settled", true)]
+    [InlineData("Expired", true)]
+    [InlineData("expiry", true)]
+    [InlineData("attempt", true)]
+    [InlineData("generation", true)]
+    [InlineData("deleted", true)]
+    public async Task SessionChangeDuringInvoicePaymentLookupPreventsBroadcast(string change, bool paidOtherwise)
+    {
+        using var fixture = new ReceiverFixture();
+        await PrepareBudgetCancellationAsync(fixture);
+        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookupResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) =>
+        {
+            lookupStarted.TrySetResult();
+            return lookupResult.Task;
+        };
+
+        var tick = fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        await lookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        switch (change)
+        {
+            case "attempt":
+                using (var db = fixture.Factory.CreateContext())
+                {
+                    db.ReceiverSessions.Single().AttemptVersion++;
+                    db.SaveChanges();
+                }
+                break;
+            case "generation":
+                var address = fixture.Session().ReceiverAddress;
+                var events = fixture.Events();
+                Assert.True(fixture.Store.RemoveSession("invoice"));
+                fixture.Store.GetOrCreateSession("invoice", address, "store", DateTimeOffset.UtcNow.AddMinutes(20), events);
+                break;
+            case "deleted":
+                Assert.True(fixture.Store.RemoveSession("invoice"));
+                break;
+            default:
+                ChangeFallbackLifecycle(fixture, change, fixture.Fallback.Clock.GetUtcNow());
+                break;
+        }
+        lookupResult.SetResult(paidOtherwise);
+        await tick.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // The stale attempt neither broadcasts nor closes the session it no longer owns.
+        Assert.Single(fixture.Fallback.PaymentChecks);
+        Assert.Empty(fixture.Fallback.Calls);
+        Assert.Equal(0, fixture.Fallback.Log.Events.Count(id => id == 3));
+        if (change is not "deleted")
+            AssertReceiverState<ReceiveSession.ReceiverPendingFallback>(fixture);
+    }
+
+    [Theory]
     [InlineData(PaymentStatus.Processing, "other-onchain", true)]
     [InlineData(PaymentStatus.Settled, "other-onchain", true)]
     [InlineData(PaymentStatus.Processing, "lightning", true)]

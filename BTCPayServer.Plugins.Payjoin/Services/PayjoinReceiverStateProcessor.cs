@@ -206,16 +206,21 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
             // inputs. The invoice stays New after a partial payment, so the close request does not
             // cover it, and the fallback only conflicts with the sender's original inputs. Broadcasting
             // it then would charge the customer twice. A failed lookup throws and the fallback is retried.
-            if (_isInvoicePaidOtherwiseAsync is not null &&
-                await _isInvoicePaidOtherwiseAsync(context.InvoiceId, original, cancellationToken).ConfigureAwait(false))
+            var paidOtherwise = _isInvoicePaidOtherwiseAsync is not null &&
+                await _isInvoicePaidOtherwiseAsync(context.InvoiceId, original, cancellationToken).ConfigureAwait(false);
+
+            // The lookup awaited, so the session may have been closed, expired or replaced meanwhile.
+            // Recheck before either outcome: a stale attempt must neither close nor broadcast.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrentAttemptOpen(context))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCurrentAttemptOpen(context))
-                {
-                    retry = false;
-                    return;
-                }
-                _sessionStore.RequireNegotiationAllowed(context.Persister);
+                retry = false;
+                return;
+            }
+            _sessionStore.RequireNegotiationAllowed(context.Persister);
+
+            if (paidOtherwise)
+            {
                 LogFallbackSkippedInvoicePaid(_logger, context.InvoiceId, null);
                 using var skipped = pendingFallback.Close();
                 skipped.Save(context.Persister);
