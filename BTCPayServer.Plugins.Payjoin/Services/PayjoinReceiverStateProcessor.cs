@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Wallets;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -25,6 +26,9 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
     private static readonly Action<ILogger, string, string, Exception?> LogFallbackDeferred =
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(2, nameof(LogFallbackDeferred)),
             "Original fallback publication deferred for {InvoiceId}; retaining pending fallback ({Reason}).");
+    private static readonly Action<ILogger, string, Exception?> LogFallbackSkippedInvoicePaid =
+        LoggerMessage.Define<string>(LogLevel.Information, new EventId(3, nameof(LogFallbackSkippedInvoicePaid)),
+            "Original fallback not broadcast for {InvoiceId}: the invoice already has another payment or no longer exists; closing negotiation.");
     private readonly PayjoinReceiverSessionStore _sessionStore;
     private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender;
     private readonly IPayjoinWalletOwnershipService _walletOwnershipService;
@@ -33,6 +37,7 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
     private readonly IPayjoinOriginalTransactionValidator _originalValidator;
     private readonly IPayjoinReceiverSessionGuard _sessionGuard;
     private readonly Func<byte[], CancellationToken, Task<BroadcastResult?>> _broadcastFallbackAsync;
+    private readonly Func<string, byte[], CancellationToken, Task<bool>>? _isInvoicePaidOtherwiseAsync;
     private readonly ILogger<PayjoinReceiverStateProcessor> _logger;
     private readonly TimeSpan _fallbackBroadcastTimeout;
     private readonly TimeProvider _clock;
@@ -49,6 +54,7 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         IPayjoinReceiverSessionGuard sessionGuard,
         ExplorerClientProvider explorerClientProvider,
         BTCPayNetworkProvider networkProvider,
+        InvoiceRepository invoiceRepository,
         ILogger<PayjoinReceiverStateProcessor> logger)
         : this(sessionStore, relayRequestSender, walletOwnershipService, seenInputStore, mailroomManager, originalValidator, sessionGuard,
             async (original, token) =>
@@ -57,7 +63,15 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
                 var client = network is null ? null : explorerClientProvider.GetExplorerClient(network);
                 return client is null ? null : await client.BroadcastAsync(
                     NBitcoin.Transaction.Load(original, network!.NBitcoinNetwork), token).ConfigureAwait(false);
-            }, logger)
+            }, logger,
+            isInvoicePaidOtherwiseAsync: async (invoiceId, original, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                var invoice = await invoiceRepository.GetInvoice(invoiceId).ConfigureAwait(false);
+                var network = networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode)
+                    ?? throw new InvalidOperationException("The Bitcoin network is unavailable.");
+                return invoice is null || HasPaymentOtherThan(invoice, NBitcoin.Transaction.Load(original, network.NBitcoinNetwork).GetHash());
+            })
     {
     }
 
@@ -72,7 +86,8 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         Func<byte[], CancellationToken, Task<BroadcastResult?>> broadcastFallbackAsync,
         ILogger<PayjoinReceiverStateProcessor>? logger = null,
         TimeSpan? fallbackBroadcastTimeout = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Func<string, byte[], CancellationToken, Task<bool>>? isInvoicePaidOtherwiseAsync = null)
     {
         _sessionStore = sessionStore;
         _relayRequestSender = relayRequestSender;
@@ -82,6 +97,7 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         _originalValidator = originalValidator;
         _sessionGuard = sessionGuard;
         _broadcastFallbackAsync = broadcastFallbackAsync;
+        _isInvoicePaidOtherwiseAsync = isInvoicePaidOtherwiseAsync;
         _logger = logger ?? NullLogger<PayjoinReceiverStateProcessor>.Instance;
         _fallbackBroadcastTimeout = fallbackBroadcastTimeout ?? FallbackBroadcastTimeout;
         _clock = timeProvider ?? TimeProvider.System;
@@ -183,13 +199,35 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         {
             if (!IsCurrentAttemptOpen(context)) return;
             _sessionStore.RequireNegotiationAllowed(context.Persister);
+            var original = pendingFallback.FallbackTx();
+            retry = true;
+
+            // A customer who saw the Payjoin fail may have paid again, in full or in part, from other
+            // inputs. The invoice stays New after a partial payment, so the close request does not
+            // cover it, and the fallback only conflicts with the sender's original inputs. Broadcasting
+            // it then would charge the customer twice. A failed lookup throws and the fallback is retried.
+            if (_isInvoicePaidOtherwiseAsync is not null &&
+                await _isInvoicePaidOtherwiseAsync(context.InvoiceId, original, cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentAttemptOpen(context))
+                {
+                    retry = false;
+                    return;
+                }
+                _sessionStore.RequireNegotiationAllowed(context.Persister);
+                LogFallbackSkippedInvoicePaid(_logger, context.InvoiceId, null);
+                using var skipped = pendingFallback.Close();
+                skipped.Save(context.Persister);
+                retry = false;
+                return;
+            }
+
             RPCErrorCode? code;
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 deadline.CancelAfter(_fallbackBroadcastTimeout);
-                var original = pendingFallback.FallbackTx();
-                retry = true;
                 var result = await _broadcastFallbackAsync(original, deadline.Token)
                     .WaitAsync(deadline.Token).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -272,6 +310,11 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
 
     private static bool ClosesFallback(RPCErrorCode? code) => code is
         RPCErrorCode.RPC_TRANSACTION_ALREADY_IN_CHAIN or RPCErrorCode.RPC_DESERIALIZATION_ERROR;
+
+    // Any accounted payment not made by the fallback itself, including Lightning or a partial on-chain payment.
+    internal static bool HasPaymentOtherThan(InvoiceEntity invoice, NBitcoin.uint256 fallbackTransactionId) =>
+        invoice.GetPayments(true).Any(payment =>
+            !(NBitcoin.OutPoint.TryParse(payment.Id, out var outPoint) && outPoint?.Hash == fallbackTransactionId));
 
     public async Task ProcessUncheckedProposalAsync(
         PayjoinReceiverStateContext context,

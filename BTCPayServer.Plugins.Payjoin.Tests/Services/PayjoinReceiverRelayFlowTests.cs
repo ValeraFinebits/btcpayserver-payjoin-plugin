@@ -2351,7 +2351,8 @@ public partial class PayjoinReceiverRelayFlowTests
             _sender = sender;
             StateProcessor = new PayjoinReceiverStateProcessor(Store, sender, walletOwnership ?? Wallet,
                 new PayjoinSeenInputStore(Factory), Manager, Validator, new ReplayingGuard(Store, Address.ScriptPubKey.ToBytes()), Fallback.BroadcastAsync,
-                Fallback.Log, fallbackBroadcastTimeout: fallbackBroadcastTimeout, timeProvider: timeProvider ?? Fallback.Clock);
+                Fallback.Log, fallbackBroadcastTimeout: fallbackBroadcastTimeout, timeProvider: timeProvider ?? Fallback.Clock,
+                isInvoicePaidOtherwiseAsync: Fallback.IsInvoicePaidOtherwiseAsync);
             var bridge = new PayjoinAccountingBridgeService(Factory, new PayjoinSessionBuildLock());
             BridgeService = bridge;
             if (!atomicBootstrap) Factory.SeedBridgeAsync(bridgeRequest, CancellationToken.None).GetAwaiter().GetResult();
@@ -2371,7 +2372,8 @@ public partial class PayjoinReceiverRelayFlowTests
             var store = new PayjoinReceiverSessionStore(Factory, new SqliteUniqueConstraintViolationDetector(), Manager);
             var bridge = new PayjoinAccountingBridgeService(Factory, new PayjoinSessionBuildLock());
             var stateProcessor = new PayjoinReceiverStateProcessor(store, _sender, Wallet, new PayjoinSeenInputStore(Factory), Manager, validator, new ReplayingGuard(store, Address.ScriptPubKey.ToBytes()),
-                Fallback.BroadcastAsync, Fallback.Log, timeProvider: Fallback.Clock);
+                Fallback.BroadcastAsync, Fallback.Log, timeProvider: Fallback.Clock,
+                isInvoicePaidOtherwiseAsync: Fallback.IsInvoicePaidOtherwiseAsync);
             var finalizer = new PayjoinReceiverProposalFinalizer(_sender, ProposalSigner, bridge, store, Networks);
             return new PayjoinReceiverSessionProcessor(store, new ReplayingGuard(store, Address.ScriptPubKey.ToBytes()),
                 stateProcessor, Outputs, Inputs, bridge, finalizer, Networks, NullLogger<PayjoinReceiverSessionProcessor>.Instance, validator);
