@@ -150,22 +150,14 @@ public class UIPayjoinOverviewControllerTests
     }
 
     [Theory]
-    [InlineData("json", true, true, false)]
-    [InlineData("format", true, true, false)]
-    [InlineData("json", false, true, false)]
-    [InlineData("format", false, true, false)]
-    [InlineData("json", true, false, false)]
-    [InlineData("format", true, false, false)]
-    [InlineData("json", true, true, true)]
-    [InlineData("format", true, true, true)]
-    [InlineData("cancel", true, true, false)]
-    [InlineData("cancel", false, true, false)]
-    [InlineData("cancel", true, false, false)]
-    [InlineData("cancel", true, true, true)]
-    [InlineData(null, true, true, false)]
-    [InlineData(null, false, true, false)]
-    public async Task IndexHandlesProfileReadErrorsIncludingTheV1Fallback(
-        string? failure, bool enabled, bool settingsAvailable, bool failSecondRead)
+    [InlineData("json", true, true)]
+    [InlineData("format", true, true)]
+    [InlineData("cancel", true, true)]
+    [InlineData("cancel", false, true)]
+    [InlineData("cancel", true, false)]
+    [InlineData(null, true, true)]
+    [InlineData(null, false, true)]
+    public async Task IndexHandlesProfileReadErrors(string? failure, bool enabled, bool settingsAvailable)
     {
         using var context = new TestContext(payjoinV2Enabled: enabled, registerBitcoinNetwork: true, settingsAvailable: settingsAvailable);
         var bitcoin = new NBXplorerNetworkProvider(ChainName.Regtest).GetFromCryptoCode("BTC");
@@ -179,7 +171,7 @@ public class UIPayjoinOverviewControllerTests
         handler.ParsePaymentMethodConfig(Arg.Any<JToken>()).Returns(call =>
         {
             overviewProfileReads++;
-            if (failure is not null && (!failSecondRead || overviewProfileReads == 2))
+            if (failure is not null)
             {
                 throw failure switch
                 {
@@ -190,12 +182,8 @@ public class UIPayjoinOverviewControllerTests
             }
             return ((JToken)call[0]).ToObject<DerivationSchemeSettings>(serializer)!;
         });
-        var dashboard = new NBXplorerDashboard();
-        dashboard.Publish(new BTCPayNetwork { CryptoCode = "BTC" }, NBXplorerState.Ready,
-            new StatusResult { BitcoinStatus = new() { Capabilities = new() { CanSupportTransactionCheck = true } } }, null!, null!);
-        using var controller = context.CreateController(new PaymentMethodHandlerDictionary([handler]), dashboard);
+        using var controller = context.CreateController(new PaymentMethodHandlerDictionary([handler]));
         var store = controller.HttpContext.GetNavStoreData()!;
-        store.SetStoreBlob(new StoreBlob { PayJoinEnabled = true });
         store.SetPaymentMethodConfig(handler, new DerivationSchemeSettings
         {
             IsHotWallet = true,
@@ -203,25 +191,19 @@ public class UIPayjoinOverviewControllerTests
             AccountDerivation = bitcoin.DerivationStrategyFactory.CreateDirectDerivationStrategy(
                 new ExtKey().Neuter(), new DerivationStrategyOptions { ScriptPubKeyType = ScriptPubKeyType.Segwit })
         });
-        if (failure == "json" && !failSecondRead)
-        {
-            store.DerivationStrategies = "{";
-        }
-
-        if (failure == "cancel")
+        var checksProfile = enabled && settingsAvailable;
+        if (failure == "cancel" && checksProfile)
         {
             await Assert.ThrowsAsync<OperationCanceledException>(() => controller.Index());
-            Assert.Equal(failSecondRead ? 2 : 1, overviewProfileReads);
-            Assert.Equal(failSecondRead ? 1 : 0, context.CoinLookups);
+            Assert.Equal(1, overviewProfileReads);
+            Assert.Equal(0, context.CoinLookups);
             return;
         }
 
         var view = Assert.IsType<ViewResult>(await controller.Index());
         var model = Assert.IsType<PayjoinOverviewViewModel>(view.Model).CurrentStore!;
-        Assert.Equal(failure is null, model.V1FallbackEffective);
-        Assert.Equal(enabled && settingsAvailable
-            ? PayjoinCheckoutMode.AsyncPayjoin
-            : failure is null ? PayjoinCheckoutMode.PayjoinV1 : PayjoinCheckoutMode.StandardBitcoin, model.DefaultCheckoutMode);
+        Assert.Equal(checksProfile ? PayjoinCheckoutMode.AsyncPayjoin : PayjoinCheckoutMode.StandardBitcoin, model.DefaultCheckoutMode);
+        Assert.Equal(checksProfile ? PayjoinCheckoutMode.StandardBitcoin : null, model.FallbackTarget);
         if (!settingsAvailable)
         {
             Assert.Equal("danger", model.Status.Severity);
@@ -229,7 +211,7 @@ public class UIPayjoinOverviewControllerTests
         }
         else
         {
-            if (enabled && (failSecondRead || failure is null))
+            if (enabled && failure is null)
             {
                 Assert.False(model.HasConfirmedReceiverInputs);
             }
@@ -237,15 +219,12 @@ public class UIPayjoinOverviewControllerTests
             {
                 Assert.Null(model.HasConfirmedReceiverInputs);
             }
-            Assert.Equal(!enabled ? "Disabled" : failSecondRead || failure is null ? "Additional requirements pending" : "Unavailable", model.Status.Title);
+            Assert.Equal(!enabled ? "Disabled" : failure is null ? "Additional requirements pending" : "Unavailable", model.Status.Title);
             Assert.Equal(!enabled ? "secondary" : "warning", model.Status.Severity);
-            Assert.Contains(failure is null ? "built-in Payjoin v1" : "standard Bitcoin payment", model.Status.Message, StringComparison.Ordinal);
+            Assert.Contains("standard Bitcoin payment", model.Status.Message, StringComparison.Ordinal);
         }
-        Assert.Equal(enabled && settingsAvailable && (failSecondRead || failure is null) ? 1 : 0, context.CoinLookups);
-        if (failure != "json" || failSecondRead)
-        {
-            Assert.Equal(enabled && settingsAvailable ? 2 : 1, overviewProfileReads);
-        }
+        Assert.Equal(checksProfile && failure is null ? 1 : 0, context.CoinLookups);
+        Assert.Equal(checksProfile ? 1 : 0, overviewProfileReads);
     }
 
     [Theory]
@@ -394,7 +373,7 @@ public class UIPayjoinOverviewControllerTests
                 CancellationToken.None);
         }
 
-        public UIPayjoinOverviewController CreateController(PaymentMethodHandlerDictionary? handlers = null, NBXplorerDashboard? dashboard = null)
+        public UIPayjoinOverviewController CreateController(PaymentMethodHandlerDictionary? handlers = null)
         {
             var storeSettingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
             storeSettingsRepository.GetAsync(StoreId).Returns(Task.FromResult<PayjoinStoreSettings?>(_settingsAvailable ? new PayjoinStoreSettings
@@ -409,7 +388,7 @@ public class UIPayjoinOverviewControllerTests
             var logs = new Logs();
             var networkProvider = new BTCPayNetworkProvider(networks, nbxplorerNetworkProvider, logs);
 
-            dashboard ??= new NBXplorerDashboard();
+            var dashboard = new NBXplorerDashboard();
             var store = new StoreData { Id = StoreId, StoreName = "Test Store" };
             var dbFactory = Substitute.For<ApplicationDbContextFactory>(
                 Options.Create(new DatabaseOptions { ConnectionString = "Host=localhost;Database=unused;Username=postgres" }),
@@ -432,7 +411,7 @@ public class UIPayjoinOverviewControllerTests
             var storeRepository = new StoreRepository(dbFactory, bitcoin.Serializer.Settings, events,
                 new SettingsRepository(dbFactory, events, _cache));
             var walletProvider = new BTCPayWalletProvider(explorerProvider, Options.Create(new MemoryCacheOptions()),
-                dbFactory, networkProvider, new NBXplorerConnectionFactory(Options.Create(new NBXplorerOptions()), logs),
+                networkProvider, new NBXplorerConnectionFactory(Options.Create(new NBXplorerOptions()), logs),
                 new WalletRepository(dbFactory), dashboard, logs);
             var availabilityService = new PayjoinAvailabilityService(storeRepository, availabilityHandlers, walletProvider, explorerProvider);
 
@@ -453,7 +432,6 @@ public class UIPayjoinOverviewControllerTests
                 storeSettingsRepository,
                 availabilityService,
                 handlers ?? availabilityHandlers,
-                dashboard,
                 networkProvider,
                 authorizationService,
                 new PayjoinBridgeAttentionService(BridgeService),
@@ -477,7 +455,6 @@ public class UIPayjoinOverviewControllerTests
                 DefaultSettings = new BTCPayDefaultSettings(),
                 CoinType = new KeyPath("1'"),
                 SupportRBF = true,
-                SupportPayJoin = true,
                 VaultSupported = true
             }.SetDefaultElectrumMapping(ChainName.Regtest);
         }

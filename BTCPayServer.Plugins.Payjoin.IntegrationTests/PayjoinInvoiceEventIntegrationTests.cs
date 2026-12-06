@@ -3,7 +3,6 @@ using BTCPayServer.Controllers;
 using BTCPayServer.Data;
 using BTCPayServer.Models.InvoicingModels;
 using BTCPayServer.Payments;
-using BTCPayServer.Payments.Bitcoin;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using BTCPayServer.Plugins.Payjoin.Services;
@@ -62,8 +61,7 @@ public class PayjoinInvoiceEventIntegrationTests(ITestOutputHelper helper) : Uni
         if (scenario == "plain-bitcoin-paid")
         {
             var payment = Assert.Single(payments);
-            var handler = tester.PayTester.GetService<PaymentMethodHandlerDictionary>().GetBitcoinHandler(PayjoinConstants.BitcoinCode);
-            Assert.Null(payment.GetDetails<BitcoinLikePaymentData>(handler).PayjoinInformation);
+            Assert.Equal(PaymentTypes.CHAIN.GetPaymentMethodId(PayjoinConstants.BitcoinCode), payment.PaymentMethodId);
             Assert.Contains(entity.GetInvoiceState().Status, new[] { InvoiceStatus.Processing, InvoiceStatus.Settled });
         }
         else

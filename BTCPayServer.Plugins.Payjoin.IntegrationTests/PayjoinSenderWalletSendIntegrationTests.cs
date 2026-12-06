@@ -50,7 +50,6 @@ public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) :
             // Empty on purpose: the extension clears core's field in the browser to disarm the
             // v1 flow and posts the URI under its own name. This is the shape a real submission
             // arrives in, and the shape an earlier version of this flow silently rejected.
-            PayJoinBIP21 = null,
             FeeSatoshiPerByte = 5m,
             Outputs =
             [
@@ -107,7 +106,6 @@ public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) :
 
         var sendModel = new WalletSendModel
         {
-            PayJoinBIP21 = "bitcoin:tb1q?amount=0.001&pj=https://example.test/#K1",
             Outputs =
             [
                 new WalletSendModel.TransactionOutput { DestinationAddress = "tb1qone", Amount = 0.001m },
@@ -116,7 +114,8 @@ public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) :
         };
 
         using var controller = CreateController(tester);
-        var posted = await controller.SendFromWallet(payer.StoreId, sendModel, asyncPayjoinBip21: null, cts.Token).ConfigureAwait(true);
+        var posted = await controller.SendFromWallet(payer.StoreId, sendModel,
+            "bitcoin:tb1q?amount=0.001&pj=https://example.test/#K1", cts.Token).ConfigureAwait(true);
 
         // Back to the send screen with the reason, and no session started.
         var redirect = Assert.IsType<RedirectToActionResult>(posted);
@@ -138,7 +137,6 @@ public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) :
 
         var sendModel = new WalletSendModel
         {
-            PayJoinBIP21 = "bitcoin:tb1qsomewhere?amount=0.001&pj=https://example.test/#K1",
             Outputs =
             [
                 new WalletSendModel.TransactionOutput { DestinationAddress = "tb1qsomewhere", Amount = 0.001m }
@@ -147,7 +145,8 @@ public class PayjoinSenderWalletSendIntegrationTests(ITestOutputHelper helper) :
 
         using var controller = CreateController(tester);
         controller.ModelState.AddModelError(nameof(WalletSendModel.FeeSatoshiPerByte), "The value 'abc' is not valid.");
-        var posted = await controller.SendFromWallet(payer.StoreId, sendModel, asyncPayjoinBip21: null, cts.Token).ConfigureAwait(true);
+        var posted = await controller.SendFromWallet(payer.StoreId, sendModel,
+            "bitcoin:tb1qsomewhere?amount=0.001&pj=https://example.test/#K1", cts.Token).ConfigureAwait(true);
 
         var redirect = Assert.IsType<RedirectToActionResult>(posted);
         Assert.Equal("WalletSend", redirect.ActionName);

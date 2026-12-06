@@ -385,7 +385,6 @@ public class PayjoinReceiverSessionProcessorTests
             DefaultSettings = new BTCPayDefaultSettings(),
             CoinType = new KeyPath("1'"),
             SupportRBF = true,
-            SupportPayJoin = true,
             VaultSupported = true
         }.SetDefaultElectrumMapping(ChainName.Regtest);
         var networkProvider = new BTCPayNetworkProvider([network], nbxplorerNetworkProvider, new Logs());

@@ -1,4 +1,4 @@
-using BTCPayServer.BIP78.Sender;
+using System.Text;
 using BTCPayServer.Client.Models;
 using BTCPayServer.Controllers;
 using BTCPayServer.Data;
@@ -6,7 +6,6 @@ using BTCPayServer.HostedServices;
 using BTCPayServer.Models.StoreViewModels;
 using BTCPayServer.Payments;
 using BTCPayServer.Payments.Bitcoin;
-using BTCPayServer.Payments.PayJoin.Sender;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using BTCPayServer.Plugins.Payjoin.Models;
@@ -229,7 +228,7 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
     [Fact]
     [Trait("Integration", "Integration")]
-    public async Task BuiltInWalletPayingPluginBip21CompletesPayjoinWithoutReceiverScriptSubstitution()
+    public async Task ExternalBip78SenderCompletesPayjoinWithoutReceiverScriptSubstitution()
     {
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
         using var tester = CreateServerTester(newDb: true);
@@ -292,19 +291,18 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
             cts.Token).ConfigureAwait(true)).PSBT;
         originalPsbt = await payer.Sign(originalPsbt).ConfigureAwait(true);
 
-        var payerStore = await tester.PayTester.GetService<StoreRepository>().FindStore(payer.StoreId).ConfigureAwait(true);
-        Assert.NotNull(payerStore);
-
-        var handlers = tester.PayTester.GetService<PaymentMethodHandlerDictionary>();
-        var derivationSchemeSettings = payerStore!.GetPaymentMethodConfig<global::BTCPayServer.DerivationSchemeSettings>(paymentMethodId, handlers);
-        Assert.NotNull(derivationSchemeSettings);
-
-        var payjoinClient = tester.PayTester.GetService<PayjoinClient>();
-        var payjoinPsbt = await payjoinClient.RequestPayjoin(
-            bip21,
-            new PayjoinWallet(derivationSchemeSettings),
-            originalPsbt,
-            cts.Token).ConfigureAwait(true);
+        Assert.True(originalPsbt.TryFinalize(out _));
+        var endpoint = new UriBuilder(bip21.UnknownParameters[PayjoinBip21.EndpointParameterKey])
+        {
+            Fragment = string.Empty,
+            Query = "v=1&disableoutputsubstitution=true&minfeerate=1"
+        };
+        using var http = new HttpClient();
+        using var requestBody = new StringContent(originalPsbt.ToBase64(), Encoding.UTF8, "text/plain");
+        using var reply = await http.PostAsync(endpoint.Uri, requestBody, cts.Token).ConfigureAwait(true);
+        var proposal = await reply.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(true);
+        Assert.True(reply.IsSuccessStatusCode, $"The BIP78 request returned {reply.StatusCode}: {proposal}");
+        var payjoinPsbt = PSBT.Parse(proposal, context.Network.NBitcoinNetwork);
         payjoinPsbt = await payer.Sign(payjoinPsbt).ConfigureAwait(true);
 
         Assert.True(payjoinPsbt.TryFinalize(out _));
@@ -339,6 +337,7 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
             broadcastedTransaction.Inputs.Count >= 1,
             $"Expected compat payjoin transaction to contain sender inputs. Inputs: {string.Join(", ", broadcastedTransaction.Inputs.Select(input => input.PrevOut))}");
 
+        var handlers = tester.PayTester.GetService<PaymentMethodHandlerDictionary>();
         var promptDetails = Assert.IsType<BitcoinPaymentPromptDetails>(handlers.ParsePaymentPromptDetails(prompt));
         Assert.NotNull(promptDetails.KeyPath);
         var bridge = await tester.PayTester.GetService<IPayjoinAccountingBridgeService>()
@@ -981,7 +980,6 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
         using var tester = CreateServerTester(newDb: true);
         var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
 
-        await context.Merchant.ModifyOnchainPaymentSettings(settings => settings.PayJoinEnabled = true).WaitAsync(cts.Token).ConfigureAwait(true);
         await PayjoinIntegrationTestSupport.EnablePayjoinAsync(tester, context.Merchant.StoreId, cancellationToken: cts.Token).ConfigureAwait(true);
 
         var (invoiceId, bip21Response) = await PayjoinIntegrationTestSupport.CreateInvoiceAndGetBip21Async(tester, context.Merchant, cts.Token).ConfigureAwait(true);
@@ -997,7 +995,8 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
         Assert.Equal(session.PayjoinUri, payjoinUrl);
         Assert.Equal(session.PayjoinUri, payjoinUrlQr);
         Assert.Equal(plainUrl, checkoutModel.InvoiceBitcoinUrl);
-        Assert.Contains("pj=", plainUrl, StringComparison.Ordinal);
+        Assert.DoesNotContain("pj=", plainUrl, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pjos=", plainUrl, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(plainUrl, checkoutModel.AdditionalData[PayjoinBitcoinCheckoutModelExtension.PlainBitcoinUrlQrKey].Value<string>());
         Assert.NotEqual(payjoinUrl, checkoutModel.InvoiceBitcoinUrl);
 
@@ -1320,39 +1319,6 @@ public class PayjoinPluginIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
         Assert.Fail($"Expected invoice '{invoiceId}' state to become '{expectedStatus}' with exception '{expectedExceptionStatus}'.");
         return null!;
-    }
-
-    [Fact]
-    [Trait("Integration", "Integration")]
-    public async Task EffectivePayjoinV1IsReportedForAFundedHotWalletStore()
-    {
-        using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
-        using var tester = CreateServerTester(newDb: true);
-        var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
-        var merchant = context.Merchant;
-
-        var storeRepository = tester.PayTester.GetService<StoreRepository>();
-        var store = await storeRepository.FindStore(merchant.StoreId).ConfigureAwait(true);
-        Assert.NotNull(store);
-        var blob = store!.GetStoreBlob();
-        blob.PayJoinEnabled = true;
-        store.SetStoreBlob(blob);
-        await storeRepository.UpdateStore(store).ConfigureAwait(true);
-
-        using var controller = new UIPayjoinOverviewController(
-            null!,
-            null!,
-            tester.PayTester.GetService<PaymentMethodHandlerDictionary>(),
-            tester.PayTester.GetService<NBXplorerDashboard>(),
-            null!,
-            null!,
-            null!,
-            null!);
-
-        var refreshed = await storeRepository.FindStore(merchant.StoreId).ConfigureAwait(true);
-        Assert.NotNull(refreshed);
-
-        Assert.True(controller.IsPayjoinV1Effective(refreshed!, context.Network));
     }
 
 }

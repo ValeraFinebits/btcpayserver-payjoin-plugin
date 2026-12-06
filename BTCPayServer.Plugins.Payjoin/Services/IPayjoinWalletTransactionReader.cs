@@ -22,6 +22,6 @@ internal sealed class PayjoinWalletTransactionReader(BTCPayWalletProvider wallet
     {
         var wallet = _walletProvider.GetWallet(network)
             ?? throw new InvalidOperationException($"Wallet for {network.CryptoCode} is not available.");
-        return await wallet.GetTransactionAsync(transactionId, true, cancellationToken).ConfigureAwait(false);
+        return await wallet.GetTransactionAsync(transactionId, cancellationToken).ConfigureAwait(false);
     }
 }

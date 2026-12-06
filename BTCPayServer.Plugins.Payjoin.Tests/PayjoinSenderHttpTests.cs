@@ -200,6 +200,7 @@ public class PayjoinSenderHttpTests
                 options.AddPolicy(permission, policy => policy.RequireAuthenticatedUser().RequireClaim("permission", permission));
         });
         var app = builder.Build();
+        app.UseRequestLocalization("en-US");
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();

@@ -286,7 +286,6 @@ public class PluginRegistrationTests
             DefaultSettings = new BTCPayDefaultSettings(),
             CoinType = new KeyPath("1'"),
             SupportRBF = true,
-            SupportPayJoin = true,
             VaultSupported = true
         }.SetDefaultElectrumMapping(ChainName.Regtest);
     }

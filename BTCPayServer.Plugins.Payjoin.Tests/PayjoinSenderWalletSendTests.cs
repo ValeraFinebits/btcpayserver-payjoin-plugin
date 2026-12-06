@@ -29,7 +29,7 @@ public class PayjoinSenderWalletSendTests
         var model = CreateModel();
         model.InputSelection = true;
         model.SelectedInputs = missing ? null : [];
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("Select at least one coin", error, System.StringComparison.Ordinal);
     }
 
@@ -38,7 +38,7 @@ public class PayjoinSenderWalletSendTests
     {
         var model = CreateModel();
         model.NoChange = true;
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("No change", error, System.StringComparison.Ordinal);
     }
 
@@ -47,9 +47,9 @@ public class PayjoinSenderWalletSendTests
     [Fact]
     public void ADestinationWithoutPayjoinIsRefused()
     {
-        var model = CreateModel(payJoinBip21: null);
+        var model = CreateModel();
 
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, null, out var error));
         Assert.Equal("This destination does not advertise async payjoin.", error);
     }
 
@@ -58,7 +58,7 @@ public class PayjoinSenderWalletSendTests
     {
         var model = CreateModel();
 
-        var destination = UIPayjoinSenderController.ResolveSingleDestination(model, out var error);
+        var destination = UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error);
 
         Assert.NotNull(destination);
         Assert.Null(error);
@@ -77,7 +77,7 @@ public class PayjoinSenderWalletSendTests
             Amount = 0.002m
         });
 
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("one destination", error, System.StringComparison.Ordinal);
     }
 
@@ -88,7 +88,7 @@ public class PayjoinSenderWalletSendTests
         var model = CreateModel();
         model.Outputs.Add(new WalletSendModel.TransactionOutput { DestinationAddress = "  " });
 
-        Assert.NotNull(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.NotNull(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Null(error);
     }
 
@@ -100,7 +100,7 @@ public class PayjoinSenderWalletSendTests
         var model = CreateModel();
         model.Outputs[0].DestinationAddress = "tb1qsomewhereelse";
 
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("no longer matches", error, System.StringComparison.Ordinal);
     }
 
@@ -110,7 +110,7 @@ public class PayjoinSenderWalletSendTests
         var model = CreateModel();
         model.Outputs[0].Amount = 0.002m;
 
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("amount", error, System.StringComparison.Ordinal);
     }
 
@@ -121,15 +121,14 @@ public class PayjoinSenderWalletSendTests
         var model = CreateModel();
         model.Outputs[0].SubtractFeesFromOutput = true;
 
-        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, out var error));
+        Assert.Null(UIPayjoinSenderController.ResolveSingleDestination(model, PayjoinUri, out var error));
         Assert.Contains("subtract the fee", error, System.StringComparison.Ordinal);
     }
 
-    private static WalletSendModel CreateModel(string? payJoinBip21 = PayjoinUri)
+    private static WalletSendModel CreateModel()
     {
         return new WalletSendModel
         {
-            PayJoinBIP21 = payJoinBip21!,
             Outputs =
             [
                 new WalletSendModel.TransactionOutput
