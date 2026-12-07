@@ -97,7 +97,7 @@ public class PayjoinCliIntegrationTests(ITestOutputHelper helper) : UnitTestBase
             cts.Token).ConfigureAwait(true);
 
         var diagnostics = $"{failure.StandardOutput}\n{failure.StandardError}";
-        Assert.Contains("No valid relays available", diagnostics, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"Request failed via all {UnavailableRelayUrls.Length} relays", diagnostics, StringComparison.OrdinalIgnoreCase);
         Assert.All(UnavailableRelayUrls, relay =>
             Assert.Contains(relay.AbsoluteUri, diagnostics, StringComparison.Ordinal));
         Assert.False(string.IsNullOrWhiteSpace(failure.SessionId));

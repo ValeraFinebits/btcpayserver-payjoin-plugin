@@ -15,9 +15,14 @@ internal sealed class PayjoinCliPayer : IDisposable
     private const string DefaultFeeRateSatsPerVByte = "1";
     private const string PayjoinCliSentTransactionIdMarker = "Payjoin sent. TXID:";
     private const string PayjoinCliExpiredFallbackMarker = "Session expired. Broadcast the original transaction manually:";
-    private const string PayjoinCliCancelledFallbackMarker = "Session cancelled. Broadcast the original transaction manually:";
+    private const string PayjoinCliCancelledFallbackMarker = "Session closed without broadcasting the fallback. If it isn't already on chain and its inputs are unspent, broadcast it yourself:";
     private const string PayjoinCliAlreadyCancelledFallbackMarker = "Session was already cancelled. Broadcast the original transaction manually:";
-    private const string PayjoinCliFallbackTransactionMarker = "Broadcast the original transaction manually:";
+    // payjoin-cli prints the fallback transaction hex on the line after one of these.
+    private static readonly string[] PayjoinCliFallbackTransactionMarkers =
+    [
+        "Broadcast the original transaction manually:",
+        "broadcast it yourself:"
+    ];
     private const string PayjoinCliSessionEstablishedMarker = "Session established";
     private const string PayjoinCliNoSessionsToResumeMarker = "No sessions to resume.";
     private const string PayjoinCliCompletedSessionMarker = "Cannot cancel a completed session.";
@@ -603,7 +608,7 @@ internal sealed class PayjoinCliPayer : IDisposable
         using var reader = new StringReader(stdout);
         while (reader.ReadLine() is { } line)
         {
-            if (!line.Contains(PayjoinCliFallbackTransactionMarker, StringComparison.Ordinal))
+            if (!PayjoinCliFallbackTransactionMarkers.Any(marker => line.EndsWith(marker, StringComparison.Ordinal)))
             {
                 continue;
             }

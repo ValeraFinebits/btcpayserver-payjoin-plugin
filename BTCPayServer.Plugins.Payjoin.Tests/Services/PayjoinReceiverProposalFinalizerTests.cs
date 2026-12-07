@@ -195,7 +195,8 @@ public class PayjoinReceiverProposalFinalizerTests
         public RequestResponse CreatePostRequest(string ohttpRelay) => throw new NotSupportedException();
         public PayjoinProposalTransition ProcessResponse(byte[] body, ClientResponse ohttpContext) => throw new NotSupportedException();
         public string Psbt() => psbt;
-        public bool ProposalTxidIsStable() => throw new NotSupportedException();
+        public global::Payjoin.Resolution? ClassifyTx(byte[] tx) => throw new NotSupportedException();
+        public global::Payjoin.CloseTransition CloseSession(global::Payjoin.Resolution resolution) => throw new NotSupportedException();
     }
 
     private sealed class ThrowingProposal : IPayjoinProposal
@@ -204,7 +205,8 @@ public class PayjoinReceiverProposalFinalizerTests
         public RequestResponse CreatePostRequest(string ohttpRelay) => throw new NotSupportedException();
         public PayjoinProposalTransition ProcessResponse(byte[] body, ClientResponse ohttpContext) => throw new NotSupportedException();
         public string Psbt() => throw new NotSupportedException();
-        public bool ProposalTxidIsStable() => throw new NotSupportedException();
+        public global::Payjoin.Resolution? ClassifyTx(byte[] tx) => throw new NotSupportedException();
+        public global::Payjoin.CloseTransition CloseSession(global::Payjoin.Resolution resolution) => throw new NotSupportedException();
     }
 
     private sealed class UnusedRelayRequestSender : IPayjoinReceiverRelayRequestSender

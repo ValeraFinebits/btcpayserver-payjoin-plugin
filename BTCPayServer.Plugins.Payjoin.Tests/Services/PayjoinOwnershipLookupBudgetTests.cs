@@ -812,7 +812,7 @@ public class PayjoinOwnershipLookupBudgetTests
                 for (var output = 0; output < outputsPerFunding; output++) inputs.Add(new OutPoint(id, (uint)output));
                 _funding.Add(id, funding);
             }
-            return new PayjoinOriginalTransactionFacts(new uint256((ulong)++_sequence), inputs);
+            return new PayjoinOriginalTransactionFacts(new uint256((ulong)++_sequence), inputs, ScriptSigsAreEmpty: true);
         }
 
         internal async Task<PayjoinInputOwnershipResolver?> ResolveAsync(PayjoinOriginalTransactionFacts original, PayjoinReceiverSessionState? session = null)

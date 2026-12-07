@@ -338,8 +338,8 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
             return;
         }
 
-        var validation = await _originalValidator.ValidateAsync(
-            proposal.ExtractTxToCheckBroadcastSuitability(), cancellationToken).ConfigureAwait(false);
+        var original = proposal.ExtractTxToCheckBroadcastSuitability();
+        var validation = await _originalValidator.ValidateAsync(original, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (validation.Verdict is OriginalTransactionVerdict.Unavailable or OriginalTransactionVerdict.AlreadyKnown) return;
         var refreshed = await PayjoinReceiverSessionGuard.RefreshAfterExternalCheckAsync(
@@ -354,6 +354,8 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         }
         using var transition = proposal.ApplyBroadcastSuitability(null, validation.Verdict == OriginalTransactionVerdict.Accepted);
         using var maybeInputsOwned = transition.Save(context.Persister);
+        // A payload received in this tick is not in the replayed history yet.
+        context.OriginalTransaction ??= ExtractTransactionFacts(original);
         await ProcessMaybeInputsOwnedAsync(context, maybeInputsOwned, continueWithOutputsAsync, cancellationToken).ConfigureAwait(false);
     }
 
@@ -363,9 +365,6 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         Func<WantsOutputs, PayjoinReceiverStateContext, CancellationToken, Task> continueWithOutputsAsync,
         CancellationToken cancellationToken)
     {
-        // A payload received in this tick is not in the replayed history yet.
-        context.OriginalTransaction ??= ExtractTransactionFacts(proposal.ExtractTxToScheduleBroadcast());
-
         var ownership = await GetOrCreateInputOwnershipLookupAsync(context, cancellationToken).ConfigureAwait(false);
         if (!IsCurrentAttemptOpen(context)) return;
         if (ownership.Status == PayjoinOwnershipLookupStatus.Exhausted)
@@ -448,12 +447,14 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
 
         var transaction = NBitcoin.Transaction.Load(transactionBytes, NBitcoin.Network.Main);
         var inputOutpoints = new List<NBitcoin.OutPoint>(transaction.Inputs.Count);
+        var scriptSigsAreEmpty = true;
         foreach (var input in transaction.Inputs)
         {
             inputOutpoints.Add(input.PrevOut);
+            scriptSigsAreEmpty &= input.ScriptSig.Length == 0;
         }
 
-        return new PayjoinOriginalTransactionFacts(transaction.GetHash(), inputOutpoints);
+        return new PayjoinOriginalTransactionFacts(transaction.GetHash(), inputOutpoints, scriptSigsAreEmpty);
     }
 
     private PayjoinReceiverStateContext RefreshCloseRequestedContext(PayjoinReceiverStateContext context)
