@@ -51,9 +51,13 @@ internal interface IPayjoinReceiverStateProcessor
         CancellationToken cancellationToken);
 }
 
+// ScriptSigsAreEmpty: every sender input finalizes without a scriptSig (native SegWit or
+// taproot). A legacy or nested SegWit input's scriptSig is re-signed with the payjoin
+// proposal, so the payjoin txid is only predictable when this holds.
 internal sealed record PayjoinOriginalTransactionFacts(
     NBitcoin.uint256 TransactionId,
-    IReadOnlyList<NBitcoin.OutPoint> InputOutpoints);
+    IReadOnlyList<NBitcoin.OutPoint> InputOutpoints,
+    bool ScriptSigsAreEmpty);
 
 internal sealed class PayjoinReceiverStateContext(
     PayjoinReceiverSessionState session,

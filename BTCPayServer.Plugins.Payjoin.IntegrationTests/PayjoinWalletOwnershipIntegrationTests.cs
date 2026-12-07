@@ -86,7 +86,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
         var ownershipService = tester.PayTester.GetService<IPayjoinWalletOwnershipService>();
         var session = await CreateSessionAsync(tester, context.Merchant, cts.Token).ConfigureAwait(true);
         var result = await ownershipService.CreateResolverAsync(session,
-            new PayjoinOriginalTransactionFacts(uint256.One, [coin.OutPoint, otherOutputFromWalletTransaction]),
+            new PayjoinOriginalTransactionFacts(uint256.One, [coin.OutPoint, otherOutputFromWalletTransaction], ScriptSigsAreEmpty: true),
             cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinOwnershipLookupStatus.Ready, result.Status);
         var resolver = Assert.IsType<PayjoinInputOwnershipResolver>(result.Resolver);
@@ -94,7 +94,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
         Assert.True(resolver.IsOwned(coin.OutPoint.Hash.ToString(), coin.OutPoint.N));
         Assert.False(resolver.IsOwned(otherOutputFromWalletTransaction.Hash.ToString(), otherOutputFromWalletTransaction.N));
         var unavailable = await ownershipService.CreateResolverAsync(session,
-            new PayjoinOriginalTransactionFacts(uint256.Zero, [foreignOutpoint]), cts.Token).ConfigureAwait(true);
+            new PayjoinOriginalTransactionFacts(uint256.Zero, [foreignOutpoint], ScriptSigsAreEmpty: true), cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinOwnershipLookupStatus.Deferred, unavailable.Status);
         Assert.Null(unavailable.Resolver);
     }
@@ -145,7 +145,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
         var ownershipService = tester.PayTester.GetService<IPayjoinWalletOwnershipService>();
         var session = await CreateSessionAsync(tester, context.Merchant, cts.Token).ConfigureAwait(true);
         var result = await ownershipService.CreateResolverAsync(session,
-            new PayjoinOriginalTransactionFacts(uint256.One, [coldOutpoint!]), cts.Token).ConfigureAwait(true);
+            new PayjoinOriginalTransactionFacts(uint256.One, [coldOutpoint!], ScriptSigsAreEmpty: true), cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinOwnershipLookupStatus.Ready, result.Status);
         var resolver = Assert.IsType<PayjoinInputOwnershipResolver>(result.Resolver);
 
@@ -177,7 +177,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
                     Assert.Equal(1, await command.ExecuteNonQueryAsync(token).ConfigureAwait(true));
                     Assert.Null(await client.GetTransactionAsync(context.Merchant.DerivationScheme, input.PrevOut.Hash, token).ConfigureAwait(true));
                     var result = await tester.PayTester.GetService<IPayjoinWalletOwnershipService>().CreateResolverAsync(
-                        session, new PayjoinOriginalTransactionFacts(original.GetGlobalTransaction().GetHash(), [input.PrevOut]), token).ConfigureAwait(true);
+                        session, new PayjoinOriginalTransactionFacts(original.GetGlobalTransaction().GetHash(), [input.PrevOut], ScriptSigsAreEmpty: true), token).ConfigureAwait(true);
                     Assert.Equal(PayjoinOwnershipLookupStatus.Ready, result.Status);
                     var resolver = Assert.IsType<PayjoinInputOwnershipResolver>(result.Resolver);
                     Assert.Equal(PayjoinInputOwnership.Owned, resolver.GetOwnership(input.PrevOut));
@@ -223,7 +223,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
         Assert.Equal(script, prevout.TxOut.ScriptPubKey);
         var session = await CreateSessionAsync(tester, context.Merchant, cts.Token).ConfigureAwait(true);
         var result = await tester.PayTester.GetService<IPayjoinWalletOwnershipService>().CreateResolverAsync(
-            session, new PayjoinOriginalTransactionFacts(uint256.One, [input]), cts.Token).ConfigureAwait(true);
+            session, new PayjoinOriginalTransactionFacts(uint256.One, [input], ScriptSigsAreEmpty: true), cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinOwnershipLookupStatus.Ready, result.Status);
         var resolver = Assert.IsType<PayjoinInputOwnershipResolver>(result.Resolver);
 
@@ -305,7 +305,7 @@ public class PayjoinWalletOwnershipIntegrationTests(ITestOutputHelper helper) : 
         var coins = await availability.GetConfirmedReceiverCoinsAsync(store.Id, "BTC", context.Network, cts.Token).ConfigureAwait(true);
         Assert.NotEmpty(coins);
         var ownership = await tester.PayTester.GetService<IPayjoinWalletOwnershipService>().CreateResolverAsync(
-            ownershipSession, new PayjoinOriginalTransactionFacts(uint256.One, [coins[0].OutPoint]), cts.Token).ConfigureAwait(true);
+            ownershipSession, new PayjoinOriginalTransactionFacts(uint256.One, [coins[0].OutPoint], ScriptSigsAreEmpty: true), cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinOwnershipLookupStatus.Deferred, ownership.Status);
         Assert.Null(ownership.Resolver);
         var plain = new NBitcoin.Payment.BitcoinUrlBuilder(response.Bip21, context.Network.NBitcoinNetwork);

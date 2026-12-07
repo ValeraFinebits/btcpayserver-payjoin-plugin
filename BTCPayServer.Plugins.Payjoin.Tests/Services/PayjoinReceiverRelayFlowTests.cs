@@ -934,7 +934,7 @@ public partial class PayjoinReceiverRelayFlowTests
         if (replyableError) await fixture.PrepareReplyableErrorAsync();
         else { using var proposal = await fixture.PrepareProposalAsync(); }
         var session = fixture.Session();
-        var original = new PayjoinOriginalTransactionFacts(uint256.One, []);
+        var original = new PayjoinOriginalTransactionFacts(uint256.One, [], ScriptSigsAreEmpty: true);
         Assert.NotNull(await lookups.ResolveAsync(original, session));
         var requests = lookups.Handler.Calls.Count;
         Assert.Equal(PayjoinOwnershipLookupStatus.Deferred, (await lookups.LookupAsync(original, session)).Status);
@@ -1356,8 +1356,84 @@ public partial class PayjoinReceiverRelayFlowTests
         async Task ContinueAsync(WantsOutputs proposal, CancellationToken cancellationToken)
         {
             await resume.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
-            Assert.True(proposal.ProposalTxidIsStable());
+            Assert.True(Enum.IsDefined(proposal.OutputSubstitution()));
         }
+    }
+
+    [Fact]
+    public async Task OwnershipChecksGetTheOriginalFactsInTheSameTickAndOnReplay()
+    {
+        using var fixture = new ReceiverFixture();
+        fixture.Wallet.InputOwnership = PayjoinInputOwnership.Unknown;
+        await fixture.PostOriginalAsync(inputCount: 2);
+
+        // The first tick receives the payload, so its facts are not in the replayed history yet;
+        // the second resumes MaybeInputsOwned from replay.
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Transaction original;
+        using (var replay = fixture.Replay())
+        using (var state = replay.State())
+        using (var history = replay.SessionHistory())
+        {
+            Assert.IsType<ReceiveSession.MaybeInputsOwned>(state);
+            original = Transaction.Load(history.FallbackTx(), Network.RegTest);
+        }
+        Assert.Equal(2, original.Inputs.Count);
+        Assert.Equal(2, fixture.Wallet.Originals.Count);
+        Assert.All(fixture.Wallet.Originals, facts =>
+        {
+            Assert.Equal(original.GetHash(), facts.TransactionId);
+            Assert.Equal(original.Inputs.Select(input => input.PrevOut), facts.InputOutpoints);
+            Assert.True(facts.ScriptSigsAreEmpty);
+        });
+    }
+
+    [Fact]
+    public async Task FailedBroadcastSuitabilitySaveStopsBeforeOwnershipChecksAndResumesFromReplay()
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync();
+        fixture.Validator.BeforeResult = () =>
+        {
+            fixture.Factory.FailSaveChanges = true;
+            return Task.CompletedTask;
+        };
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Assert.Equal(0, fixture.Wallet.InputLookupCalls);
+        using (var replay = fixture.Replay())
+        using (var state = replay.State())
+            Assert.IsType<ReceiveSession.UncheckedOriginalPayload>(state);
+
+        fixture.Validator.BeforeResult = null;
+        fixture.Factory.FailSaveChanges = false;
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Transaction original;
+        using (var replay = fixture.Replay())
+        using (var history = replay.SessionHistory())
+            original = Transaction.Load(history.FallbackTx(), Network.RegTest);
+        var facts = Assert.Single(fixture.Wallet.Originals);
+        Assert.Equal(original.GetHash(), facts.TransactionId);
+        Assert.Equal(original.Inputs.Select(input => input.PrevOut), facts.InputOutpoints);
+    }
+
+    [Theory]
+    [InlineData(ScriptPubKeyType.Segwit, true)]
+    [InlineData(ScriptPubKeyType.SegwitP2SH, false)]
+    public async Task SenderInputsThatFinalizeThroughTheScriptSigEndTheSessionBeforeOutputs(ScriptPubKeyType senderType, bool txidIsStable)
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync(senderType: senderType);
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Assert.Equal(1, fixture.Wallet.InputLookupCalls);
+        Assert.Equal(txidIsStable, fixture.Store.TryGetSession("invoice", out _));
+        Assert.Equal(txidIsStable ? 1 : 0, fixture.Outputs.Calls);
     }
 
     [Fact]
@@ -1551,8 +1627,13 @@ public partial class PayjoinReceiverRelayFlowTests
         var persister = restoredStore.CreatePersister(session);
         using var replay = PayjoinMethods.ReplayReceiverEventLog(persister);
         using var state = replay.State();
+        using var history = replay.SessionHistory();
+        // As PayjoinReceiverSessionGuard does when resuming from replay.
         var context = new PayjoinReceiverStateContext(session, persister, fixture.Context().ReceiverScript,
-            "store", "invoice", _ => false);
+            "store", "invoice", _ => false)
+        {
+            OriginalTransaction = PayjoinReceiverStateProcessor.ExtractTransactionFacts(Assert.IsType<byte[]>(history.FallbackTx()))
+        };
 
         await fixture.StateProcessor.ProcessMaybeInputsOwnedAsync(context,
             Assert.IsType<ReceiveSession.MaybeInputsOwned>(state).Inner,
@@ -2460,11 +2541,12 @@ public partial class PayjoinReceiverRelayFlowTests
                 .OrderBy(e => e.Sequence).Select(e => e.Event).ToArray();
         }
 
-        public async Task PostOriginalAsync(string? paymentUri = null, int inputCount = 1)
+        public async Task PostOriginalAsync(string? paymentUri = null, int inputCount = 1,
+            ScriptPubKeyType senderType = ScriptPubKeyType.Segwit)
         {
-            // Synthetic native SegWit coin: this exercises protocol state, not an on-chain payment.
+            // Synthetic sender coin, native SegWit by default: this exercises protocol state, not an on-chain payment.
             using var senderKey = new Key();
-            var senderAddress = senderKey.PubKey.GetAddress(ScriptPubKeyType.Segwit, Network.RegTest);
+            var senderAddress = senderKey.PubKey.GetAddress(senderType, Network.RegTest);
             // Keep the original amount pinned at 50_000 while requiring both coins in the two-input case.
             var coins = Enumerable.Range(0, inputCount).Select(index =>
                 new Coin(new OutPoint(uint256.Parse(new string('a', 64)), (uint)index), new TxOut(Money.Satoshis(100_000L / inputCount), senderAddress)));
@@ -2614,10 +2696,12 @@ public partial class PayjoinReceiverRelayFlowTests
         public Func<NBitcoin.OutPoint, PayjoinInputOwnership>? InputOwnershipLookup { get; set; }
         public Func<Task>? BeforeInputLookup { get; set; }
         public int InputLookupCalls { get; private set; }
+        public List<PayjoinOriginalTransactionFacts> Originals { get; } = [];
         public async Task<PayjoinOwnershipLookupResult> CreateResolverAsync(PayjoinReceiverSessionState session,
             PayjoinOriginalTransactionFacts originalTransaction, CancellationToken cancellationToken)
         {
             InputLookupCalls++;
+            Originals.Add(originalTransaction);
             if (BeforeInputLookup is not null)
             {
                 await BeforeInputLookup().ConfigureAwait(false);

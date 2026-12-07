@@ -360,7 +360,11 @@ internal sealed class PayjoinReceiverSessionProcessor(
         PayjoinReceiverStateContext context,
         CancellationToken cancellationToken)
     {
-        if (!proposal.ProposalTxidIsStable())
+        var original = context.OriginalTransaction
+            ?? throw new InvalidOperationException("The Original transaction is unavailable for the txid stability check.");
+        // Receiver inputs are limited to native SegWit and taproot by IsSupportedReceiverCoin,
+        // so only the sender's inputs can make the payjoin txid unpredictable.
+        if (!original.ScriptSigsAreEmpty)
         {
             // A sender input that finalizes with a non-empty scriptSig (legacy, or nested SegWit
             // with its redeem-script push) changes the txid preimage when the sender signs the
