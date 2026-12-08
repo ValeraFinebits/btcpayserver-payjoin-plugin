@@ -195,7 +195,3 @@ dotnet_diagnostic.CA1849.severity = warning
 # EF scaffolds migration sources and model metadata in this directory.
 [BTCPayServer.Plugins.Payjoin/Migrations/*.cs]
 generated_code = true
-
-# This migration is maintained by hand.
-[BTCPayServer.Plugins.Payjoin/Migrations/20260907120000_AddSenderDispatchIntent.cs]
-generated_code = false
