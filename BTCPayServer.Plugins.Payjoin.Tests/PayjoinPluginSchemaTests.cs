@@ -1,4 +1,5 @@
 using BTCPayServer.Plugins.Payjoin.Data;
+using BTCPayServer.Plugins.Payjoin.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -18,20 +19,22 @@ public class PayjoinPluginSchemaTests
     }
 
     [Fact]
-    public void AttemptVersionRenameRequiresNoReceiverSchemaOperationsFromTheLastHistoricalMigration()
+    public void Rc4PreservesTheRc3Schema()
     {
         using var context = CreateDesignTimeContext();
         var migrations = context.GetService<IMigrationsAssembly>();
-        var lastMigration = migrations.CreateMigration(migrations.Migrations.Last().Value, context.Database.ProviderName!);
-        var previous = context.GetService<IModelRuntimeInitializer>().Initialize(lastMigration.TargetModel, designTime: true);
-        // The historical receiver migration predates the sender tables. Compare the receiver
-        // model here; CurrentModelMatchesMigrationSnapshot still checks the complete model.
-        using var receiverContext = new ReceiverOnlyDesignTimeContext();
-        var current = receiverContext.GetService<IDesignTimeModel>().Model;
-        Assert.Empty(context.GetService<IMigrationsModelDiffer>().GetDifferences(previous.GetRelationalModel(), current.GetRelationalModel()));
-        var version = context.Model.FindEntityType(typeof(PayjoinReceiverSessionData))!.FindProperty(nameof(PayjoinReceiverSessionData.AttemptVersion))!;
-        Assert.Equal("DestructiveWriteStamp", version.GetColumnName());
-        Assert.True(version.IsConcurrencyToken);
+        var provider = context.Database.ProviderName!;
+        var rc3 = migrations.CreateMigration(migrations.Migrations["20261019125807_UpgradeToV040AlphaRc3"], provider);
+        var rc4Id = migrations.FindMigrationId(nameof(UpgradeToV050BetaRc4));
+        Assert.NotNull(rc4Id);
+        var rc4 = migrations.CreateMigration(migrations.Migrations[rc4Id], provider);
+        var initializer = context.GetService<IModelRuntimeInitializer>();
+        var previous = initializer.Initialize(rc3.TargetModel, designTime: true).GetRelationalModel();
+        var current = initializer.Initialize(rc4.TargetModel, designTime: true).GetRelationalModel();
+
+        Assert.Empty(context.GetService<IMigrationsModelDiffer>().GetDifferences(previous, current));
+        Assert.Empty(rc4.UpOperations);
+        Assert.Empty(rc4.DownOperations);
     }
 
     [Fact]
@@ -47,6 +50,9 @@ public class PayjoinPluginSchemaTests
         Assert.Equal(PayjoinPluginDbSchema.ReceiverAddressMaxLength, receiverSessions.FindProperty(nameof(PayjoinReceiverSessionData.ReceiverAddress))?.GetMaxLength());
         Assert.Null(receiverSessions.FindProperty("OhttpRelayUrl"));
         Assert.Equal(PayjoinPluginDbSchema.TransactionIdMaxLength, receiverSessions.FindProperty(nameof(PayjoinReceiverSessionData.ContributedInputTransactionId))?.GetMaxLength());
+        var version = receiverSessions.FindProperty(nameof(PayjoinReceiverSessionData.AttemptVersion))!;
+        Assert.Equal("DestructiveWriteStamp", version.GetColumnName());
+        Assert.True(version.IsConcurrencyToken);
 
         var receiverSessionEvents = AssertEntity<PayjoinReceiverSessionEventData>(model, PayjoinPluginDbSchema.ReceiverSessionEventsTable);
         AssertKey(receiverSessionEvents, PayjoinPluginDbSchema.ReceiverSessionEventsPrimaryKey);
@@ -69,17 +75,6 @@ public class PayjoinPluginSchemaTests
         new DbContextOptionsBuilder<PayjoinPluginDbContext>()
             .UseNpgsql("Host=127.0.0.1;Database=designtimebtcpay;Username=postgres")
             .Options;
-
-    private sealed class ReceiverOnlyDesignTimeContext() : PayjoinPluginDbContext(CreateDesignTimeOptions(), designTime: true)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Ignore<PayjoinSenderSessionEventData>();
-            modelBuilder.Ignore<PayjoinSenderSessionOutpointData>();
-            modelBuilder.Ignore<PayjoinSenderSessionData>();
-        }
-    }
 
     private static IEntityType AssertEntity<TEntity>(IModel model, string tableName)
     {

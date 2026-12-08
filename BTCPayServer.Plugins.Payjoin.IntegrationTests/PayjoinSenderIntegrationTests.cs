@@ -19,18 +19,33 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
     // can still build the links a pending transaction needs. Tests have no HttpContext.
     private static readonly RequestBaseUrl TestRequestBaseUrl = RequestBaseUrl.FromUrl(new Uri("http://127.0.0.1/"));
 
-    [Fact]
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(1100, true)]
+    [InlineData(5000, false)]
     [Trait("Integration", "Integration")]
-    public async Task StoreHotWalletPaysPluginInvoiceThroughAsyncSenderSession()
+    public async Task StoreHotWalletPaysPluginInvoiceThroughAsyncSenderSession(int feeRateSatPerKvB, bool selectInput)
     {
         // The full wallet-side loop inside one BTCPay instance: the merchant store receives
         // through the plugin's receiver sessions, and the payer store pays through the new
         // async sender session. Both background pollers run as hosted services, so after
         // StartAsync the payjoin completes with no further calls from the test.
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
-        using var tester = CreateServerTester(newDb: true);
+        using var tester = CreateServerTester(scope: $"{nameof(StoreHotWalletPaysPluginInvoiceThroughAsyncSenderSession)}-{feeRateSatPerKvB}", newDb: true);
+        var feeRateSatPerVb = feeRateSatPerKvB / 1000m;
+        var mempoolInfo = await tester.ExplorerNode.GetMempoolInfo(cts.Token).ConfigureAwait(true);
+        Assert.NotNull(mempoolInfo?.MempoolMinfeeRate);
+        Assert.SkipWhen(mempoolInfo.MempoolMinfeeRate.SatoshiPerByte > feeRateSatPerVb,
+            $"This case needs a Core mempool minimum of at most {feeRateSatPerVb} sat/vB.");
+
         var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
         var payer = await PayjoinAccountTestHelper.CreateInitializedAccountAsync(tester, context.Network, cancellationToken: cts.Token).ConfigureAwait(true);
+        string[]? selectedInputs = null;
+        if (selectInput)
+        {
+            var payerOutpoints = await PayjoinIntegrationTestSupport.GetReceiverOutpointsAsync(tester, payer.StoreId, confirmedOnly: true, cts.Token).ConfigureAwait(true);
+            selectedInputs = [payerOutpoints.OrderBy(outpoint => outpoint, StringComparer.Ordinal).First()];
+        }
 
         await PayjoinIntegrationTestSupport.EnablePayjoinAsync(tester, context.Merchant.StoreId, cancellationToken: cts.Token).ConfigureAwait(true);
         // The payer store needs the OHTTP relay configuration; the sender session posts and
@@ -49,13 +64,13 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         await PayjoinReceiverTestHelper.AssertReceiverSessionEventuallyCreatedAsync(tester, invoiceId, cts.Token).ConfigureAwait(true);
 
         var senderService = tester.PayTester.GetService<PayjoinSenderService>();
-        var startResult = await senderService.StartAsync(payer.StoreId, bip21Response.Bip21, feeRateSatPerVb: 5m, TestRequestBaseUrl, selectedInputs: null, cts.Token).ConfigureAwait(true);
+        var startResult = await senderService.StartAsync(payer.StoreId, bip21Response.Bip21, feeRateSatPerVb, TestRequestBaseUrl, selectedInputs, cts.Token).ConfigureAwait(true);
         Assert.True(startResult.Success, startResult.Error);
         Assert.NotNull(startResult.SenderSessionId);
         Assert.NotNull(startResult.OriginalTransactionId);
 
         // A duplicate submission of the same URI must be refused while the session runs.
-        var duplicate = await senderService.StartAsync(payer.StoreId, bip21Response.Bip21, feeRateSatPerVb: 5m, TestRequestBaseUrl, selectedInputs: null, cts.Token).ConfigureAwait(true);
+        var duplicate = await senderService.StartAsync(payer.StoreId, bip21Response.Bip21, feeRateSatPerVb, TestRequestBaseUrl, selectedInputs, cts.Token).ConfigureAwait(true);
         Assert.False(duplicate.Success);
 
         var senderSessionStore = tester.PayTester.GetService<PayjoinSenderSessionStore>();
@@ -74,6 +89,18 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         Assert.Equal(
             liveSession.OutpointsUsed.OrderBy(x => x, StringComparer.Ordinal),
             reservation.OutpointsUsed.OrderBy(x => x, StringComparer.Ordinal));
+        if (selectedInputs is not null)
+        {
+            Assert.Equal(selectedInputs, liveSession.OutpointsUsed);
+        }
+
+        var originalPsbt = PSBT.Parse(reservation.GetBlob()!.PSBT, context.Network.NBitcoinNetwork);
+        var original = Transaction.Parse(liveSession.OriginalTransactionHex!, context.Network.NBitcoinNetwork);
+        var originalSize = original.GetVirtualSize();
+        var originalFee = originalPsbt.GetFee().Satoshi;
+        var minimumFee = Math.Ceiling(feeRateSatPerVb * originalSize);
+        Assert.True(originalFee >= minimumFee, $"Original fee {originalFee} sat for {originalSize} vB is below {minimumFee} sat at {feeRateSatPerVb} sat/vB.");
+        TestLogs.LogInformation($"Original {original.GetHash()} at {feeRateSatPerVb} sat/vB paid {originalFee} sat for {originalSize} vB.");
 
         PayjoinSenderSessionState? completedSession = null;
         await AsyncPolling.WaitUntilAsync(
@@ -104,7 +131,6 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         await tester.ExplorerNode.GenerateToAddressAsync(1, rewardAddress, cts.Token).ConfigureAwait(true);
 
         await context.Merchant.WaitInvoicePaid(invoiceId).WaitAsync(cts.Token).ConfigureAwait(true);
-        await PayjoinReceiverTestHelper.AssertReceiverSessionEventuallyRemovedAsync(tester, invoiceId, cts.Token).ConfigureAwait(true);
 
         var bestBlock = await tester.ExplorerNode.GetBestBlockHashAsync(cts.Token).ConfigureAwait(true);
         var broadcastTransaction = await tester.ExplorerNode
@@ -116,6 +142,7 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         Assert.Contains(
             broadcastTransaction.Inputs,
             input => receiverOutpointsBeforePayment.Contains(input.PrevOut.ToString()));
+        TestLogs.LogInformation($"Payjoin {broadcastTransaction.GetHash()} confirmed in block {bestBlock}. Invoice {invoiceId} paid.");
 
         // The reservation settles on its own: the payjoin spent its coins, so core's chain
         // watcher invalidates the row and its outpoints stop being excluded from sends.
@@ -139,6 +166,8 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
                 return $"The coin reservation kept holding its outpoints after the payjoin completed. Row state: {row?.State.ToString() ?? "missing"}, outpoints: {string.Join(",", row?.OutpointsUsed ?? [])}, payjoin: {completedSession.BroadcastTransactionId}.";
             },
             cts.Token).ConfigureAwait(true);
+
+        await PayjoinReceiverTestHelper.AssertReceiverSessionEventuallyRemovedAsync(tester, invoiceId, cts.Token).ConfigureAwait(true);
     }
 
     // TODO: Re-enable together with the receiver's restart test when the integration test

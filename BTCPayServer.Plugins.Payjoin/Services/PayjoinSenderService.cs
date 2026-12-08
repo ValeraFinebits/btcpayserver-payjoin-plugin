@@ -237,7 +237,13 @@ public sealed class PayjoinSenderService(
                         Amount = Money.Satoshis(checked((long)amountSats.Value))
                     }
                 },
-                FeePreference = new FeePreference { ExplicitFeeRate = feeRate },
+                FeePreference = new FeePreference
+                {
+                    ExplicitFeeRate = feeRate,
+                    // Cover a fractional-satoshi shortfall against Core's relay minimum.
+                    // https://github.com/ValeraFinebits/btcpayserver-payjoin-plugin/issues/227
+                    ExplicitFee = Money.Satoshis(1)
+                },
                 // Coin selection from BTCPay's send screen, when the operator opened it.
                 IncludeOnlyOutpoints = includeOnlyOutpoints,
                 // Coins already committed are not available: a pending transaction holds some,
