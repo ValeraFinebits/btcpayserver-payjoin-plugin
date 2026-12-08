@@ -599,7 +599,7 @@ public partial class PayjoinHistoryRetentionIntegrationTests
             var factory = new ObservedFactory(database.ConnectionString);
             using (var context = factory.CreateContext())
             {
-                var previous = context.Database.GetMigrations().Last(x => !x.EndsWith("AddReceiverSessionInstanceId", StringComparison.Ordinal));
+                var previous = "20260821075336_AddSenderSessions";
                 await context.GetService<IMigrator>().MigrateAsync(previous, token).ConfigureAwait(true);
                 await context.Database.ExecuteSqlRawAsync("""
                     INSERT INTO "BTCPayServer.Plugins.Payjoin"."ReceiverSessions"
