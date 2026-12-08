@@ -30,8 +30,9 @@ internal enum PayjoinSenderTerminalOutcome
 /// receiver already holds a copy it could broadcast at any moment, so recording a failure while
 /// keeping the transaction off the network would only misstate what can still happen. Whenever
 /// the signed original exists it goes out and the session completes as a fallback; only a
-/// session with nothing signed, or whose fallback the network permanently refuses, ends with
-/// nothing broadcast. Either way the session's external rows are released.
+/// session with nothing signed, whose fallback the network permanently refuses, or whose
+/// destination this wallet has already paid another way, ends with nothing broadcast. Either
+/// way the session's external rows are released.
 /// </summary>
 internal static class PayjoinSenderSessionTerminator
 {
@@ -40,6 +41,7 @@ internal static class PayjoinSenderSessionTerminator
         PendingTransactionService pendingTransactionService,
         ExplorerClient explorerClient,
         Network network,
+        IPayjoinSenderOtherPaymentLookup otherPaymentLookup,
         PayjoinSenderSessionState session,
         string reason,
         CancellationToken cancellationToken)
@@ -69,6 +71,22 @@ internal static class PayjoinSenderSessionTerminator
                 senderSessionStore, pendingTransactionService, session,
                 PayjoinSenderSessionStatus.Failed, broadcastTransactionId: null,
                 $"{reason}; the stored fallback could not be parsed").ConfigureAwait(false);
+        }
+
+        // The operator may have paid the destination again while this session waited. That
+        // payment spends other coins, so nothing stops the original from confirming next to it.
+        // A wallet that cannot be read is not an answer: the fallback waits for one.
+        var otherPayment = await otherPaymentLookup
+            .FindAsync(session, fallbackTransaction, cancellationToken).ConfigureAwait(false);
+        if (!otherPayment.Known)
+            return PayjoinSenderTerminalOutcome.RetryLater;
+        if (otherPayment.TransactionId is { } paidBy)
+        {
+            PayjoinSenderSessionCloser.TryClose(senderSessionStore.CreatePersister(session.SenderSessionId));
+            return await CompleteAsync(
+                senderSessionStore, pendingTransactionService, session,
+                PayjoinSenderSessionStatus.Failed, broadcastTransactionId: null,
+                $"{reason}; {PayjoinSenderOtherPayment.SkippedFallbackMessage(paidBy)}").ConfigureAwait(false);
         }
 
         if (!senderSessionStore.TryMarkPaymentExposed(session.SenderSessionId))

@@ -4,6 +4,7 @@ using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using BTCPayServer.Plugins.Payjoin.Services;
+using BTCPayServer.Services.Wallets;
 using BTCPayServer.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -551,6 +552,140 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         var rewardAddress = await tester.ExplorerNode.GetNewAddressAsync(cts.Token).ConfigureAwait(true);
         await tester.ExplorerNode.GenerateToAddressAsync(1, rewardAddress, cts.Token).ConfigureAwait(true);
         await context.Merchant.WaitInvoicePaid(invoiceId).WaitAsync(cts.Token).ConfigureAwait(true);
+    }
+
+    [Fact]
+    [Trait("Integration", "Integration")]
+    public async Task AnOrdinaryPaymentToTheSameDestinationHoldsTheFallbackBack()
+    {
+        // An operator who stopped waiting on a payjoin pays the invoice with an ordinary send.
+        // The session holds its own coins, so that send spends different ones and the signed
+        // original stays valid. When the payjoin then fails, broadcasting the original would
+        // pay the merchant a second time: the session must end without it.
+        using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
+        using var tester = CreateServerTester(newDb: true);
+        var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
+        var payer = await PayjoinAccountTestHelper.CreateInitializedAccountAsync(
+            tester,
+            context.Network,
+            serverHoldsKeys: false,
+            cancellationToken: cts.Token).ConfigureAwait(true);
+
+        await PayjoinIntegrationTestSupport.EnablePayjoinAsync(tester, context.Merchant.StoreId, cancellationToken: cts.Token).ConfigureAwait(true);
+        await PayjoinIntegrationTestSupport.EnablePayjoinAsync(tester, payer.StoreId, cancellationToken: cts.Token).ConfigureAwait(true);
+
+        var (invoiceId, bip21Response) = await PayjoinIntegrationTestSupport.CreateInvoiceAndGetBip21Async(tester, context.Merchant, cts.Token).ConfigureAwait(true);
+        await PayjoinReceiverTestHelper.AssertReceiverSessionEventuallyCreatedAsync(tester, invoiceId, cts.Token).ConfigureAwait(true);
+
+        var senderService = tester.PayTester.GetService<PayjoinSenderService>();
+        var startResult = await senderService.StartAsync(payer.StoreId, bip21Response.Bip21, feeRateSatPerVb: 5m, TestRequestBaseUrl, selectedInputs: null, cts.Token).ConfigureAwait(true);
+        Assert.True(startResult.Success, startResult.Error);
+        await SignPendingTransactionAsync(tester, payer, startResult.PendingTransactionId!, cts.Token).ConfigureAwait(true);
+
+        var senderSessionStore = tester.PayTester.GetService<PayjoinSenderSessionStore>();
+        var proposalPendingTransactionId = await WaitForNextPendingTransactionAsync(
+            senderSessionStore,
+            startResult.SenderSessionId!,
+            startResult.PendingTransactionId!,
+            cts.Token).ConfigureAwait(true);
+
+        // The session is parked for its second signature, so nothing races this. Pay the same
+        // address from coins the session does not hold.
+        Assert.True(senderSessionStore.TryGetSession(startResult.SenderSessionId!, out var parkedSession));
+        var network = tester.NetworkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
+        Assert.NotNull(network);
+        var sessionOutpoints = parkedSession!.OutpointsUsed.Select(OutPoint.Parse).ToList();
+        var ordinaryPaymentId = await PayFromOtherCoinsAsync(
+            tester,
+            payer,
+            network!,
+            BitcoinAddress.Create(parkedSession.DestinationAddress, network!.NBitcoinNetwork),
+            Money.Satoshis(parkedSession.AmountSats),
+            sessionOutpoints,
+            cts.Token).ConfigureAwait(true);
+
+        // Make the payjoin fail the way the test above does: spend the receiver's input.
+        var pendingTransactionService = tester.PayTester.GetService<PendingTransactionService>();
+        var proposalRow = await pendingTransactionService.GetPendingTransaction(
+            new PendingTransactionService.PendingTransactionFullId(
+                PayjoinConstants.BitcoinCode, payer.StoreId, proposalPendingTransactionId)).ConfigureAwait(true);
+        var proposalPsbt = PSBT.Parse(proposalRow!.GetBlob()!.PSBT, network.NBitcoinNetwork);
+        var receiverInput = proposalPsbt.Inputs
+            .Select(i => i.PrevOut.ToString())
+            .Single(o => !parkedSession.OutpointsUsed.Contains(o));
+        await SpendOutpointAsync(tester, context.Merchant, network, receiverInput, cts.Token).ConfigureAwait(true);
+        var minerAddress = await tester.ExplorerNode.GetNewAddressAsync(cts.Token).ConfigureAwait(true);
+        await tester.ExplorerNode.GenerateToAddressAsync(1, minerAddress, cts.Token).ConfigureAwait(true);
+
+        // The wallet has to know about the ordinary payment before the session is asked to end.
+        var wallet = tester.PayTester.GetService<BTCPayWalletProvider>().GetWallet(network);
+        await AsyncPolling.WaitUntilAsync(
+            TimeSpan.FromSeconds(45),
+            TimeSpan.FromSeconds(1),
+            async _ => (await wallet.FetchTransactionHistory(payer.DerivationScheme, cancellationToken: cts.Token).ConfigureAwait(false))
+                .Any(line => line.TransactionId == ordinaryPaymentId),
+            shouldRetry: null,
+            _ => "The payer wallet never showed the ordinary payment.",
+            cts.Token).ConfigureAwait(true);
+
+        await SignPendingTransactionAsync(tester, payer, proposalPendingTransactionId, cts.Token).ConfigureAwait(true);
+
+        var endedSession = await WaitForTerminalSessionAsync(senderSessionStore, startResult.SenderSessionId!, cts.Token).ConfigureAwait(true);
+        Assert.Equal(PayjoinSenderSessionStatus.Failed, endedSession.Status);
+        Assert.Null(endedSession.BroadcastTransactionId);
+        Assert.Contains(ordinaryPaymentId.ToString(), endedSession.FailureMessage, StringComparison.Ordinal);
+        await AssertNoActionablePendingTransactionEventuallyAsync(tester, payer.StoreId, cts.Token).ConfigureAwait(true);
+
+        // The original never reached the network: after another block, the coins it would have
+        // spent are still there, and the merchant was paid once, by the ordinary payment.
+        Assert.DoesNotContain(uint256.Parse(startResult.OriginalTransactionId!), await tester.ExplorerNode.GetRawMempoolAsync(cts.Token).ConfigureAwait(true));
+        await tester.ExplorerNode.GenerateToAddressAsync(1, minerAddress, cts.Token).ConfigureAwait(true);
+        foreach (var outpoint in sessionOutpoints)
+        {
+            Assert.NotNull(await tester.ExplorerNode.GetTxOutAsync(outpoint.Hash, (int)outpoint.N, cancellationToken: cts.Token).ConfigureAwait(true));
+        }
+
+        await context.Merchant.WaitInvoicePaid(invoiceId).WaitAsync(cts.Token).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Plays the operator at BTCPay's ordinary send screen: pay an address from this wallet,
+    /// leaving alone the coins a payjoin session holds.
+    /// </summary>
+    private static async Task<uint256> PayFromOtherCoinsAsync(
+        ServerTester tester,
+        TestAccount account,
+        BTCPayNetwork network,
+        BitcoinAddress destination,
+        Money amount,
+        List<OutPoint> heldOutpoints,
+        CancellationToken cancellationToken)
+    {
+        var explorerClient = tester.PayTester.GetService<ExplorerClientProvider>().GetExplorerClient(network);
+        var psbtResponse = await explorerClient.CreatePSBTAsync(
+            account.DerivationScheme,
+            new NBXplorer.Models.CreatePSBTRequest
+            {
+                ExcludeOutpoints = heldOutpoints,
+                Destinations =
+                {
+                    new NBXplorer.Models.CreatePSBTDestination
+                    {
+                        Destination = destination,
+                        Amount = amount
+                    }
+                },
+                FeePreference = new NBXplorer.Models.FeePreference { ExplicitFeeRate = new FeeRate(2m) }
+            },
+            cancellationToken).ConfigureAwait(true);
+        Assert.NotNull(psbtResponse);
+
+        var signedPsbt = await account.Sign(psbtResponse!.PSBT).ConfigureAwait(true);
+        Assert.True(signedPsbt.TryFinalize(out var errors), string.Join("; ", (errors ?? []).Select(e => e.ToString())));
+        var transaction = signedPsbt.ExtractTransaction();
+        var broadcast = await explorerClient.BroadcastAsync(transaction, cancellationToken).ConfigureAwait(true);
+        Assert.True(broadcast.Success, broadcast.RPCCodeMessage ?? broadcast.RPCMessage);
+        return transaction.GetHash();
     }
 
     /// <summary>
