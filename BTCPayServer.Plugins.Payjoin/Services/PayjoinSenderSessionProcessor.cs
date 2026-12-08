@@ -57,7 +57,8 @@ internal sealed class PayjoinSenderSessionProcessor(
     PendingTransactionService pendingTransactionService,
     PayjoinSenderSignatureHandler signatureHandler,
     ILogger<PayjoinSenderSessionProcessor> logger,
-    PayjoinSenderSigningRequestService signingRequests) : IPayjoinSenderSessionProcessor
+    PayjoinSenderSigningRequestService signingRequests,
+    IPayjoinSenderOtherPaymentLookup otherPaymentLookup) : IPayjoinSenderSessionProcessor
 {
     private static readonly Action<ILogger, string, Exception?> LogSenderSessionFailed =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, nameof(LogSenderSessionFailed)),
@@ -71,6 +72,9 @@ internal sealed class PayjoinSenderSessionProcessor(
     private static readonly Action<ILogger, string, string, Exception?> LogProposalAwaitingSignature =
         LoggerMessage.Define<string, string>(LogLevel.Information, new EventId(5, nameof(LogProposalAwaitingSignature)),
             "Payjoin sender session {SenderSessionId} needs a second signature on pending transaction {PendingTransactionId}");
+    private static readonly Action<ILogger, string, string, Exception?> LogFallbackSkippedAlreadyPaid =
+        LoggerMessage.Define<string, string>(LogLevel.Information, new EventId(6, nameof(LogFallbackSkippedAlreadyPaid)),
+            "Payjoin sender session {SenderSessionId} did not broadcast its plain payment: the wallet already paid the destination in {TransactionId}");
     private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
     private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender = relayRequestSender;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
@@ -80,6 +84,7 @@ internal sealed class PayjoinSenderSessionProcessor(
     private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
     private readonly PayjoinSenderSignatureHandler _signatureHandler = signatureHandler;
     private readonly PayjoinSenderSigningRequestService _signingRequests = signingRequests;
+    private readonly IPayjoinSenderOtherPaymentLookup _otherPaymentLookup = otherPaymentLookup;
     private readonly ILogger<PayjoinSenderSessionProcessor> _logger = logger;
 
     public async Task ProcessTickAsync(CancellationToken stoppingToken)
@@ -424,6 +429,34 @@ internal sealed class PayjoinSenderSessionProcessor(
         // transaction, then close the session through the library so the event log
         // records the handoff.
         var fallbackTransaction = Transaction.Load(pendingFallback.FallbackTx(), network.NBitcoinNetwork);
+
+        // Unless the operator already paid the destination another way while this session
+        // waited. That payment spends other coins, so the original would confirm next to it and
+        // pay twice. A wallet that cannot be read is not an answer: the next tick asks again.
+        var otherPayment = await _otherPaymentLookup
+            .FindAsync(session, fallbackTransaction, cancellationToken).ConfigureAwait(false);
+        if (!otherPayment.Known)
+        {
+            LogSenderSessionTransient(_logger, session.SenderSessionId, null);
+            return;
+        }
+
+        if (otherPayment.TransactionId is { } paidBy)
+        {
+            using (var skipped = pendingFallback.Close())
+            {
+                skipped.Save(persister);
+            }
+
+            LogFallbackSkippedAlreadyPaid(_logger, session.SenderSessionId, paidBy.ToString(), null);
+            await PayjoinSenderSessionResourceReleaser.CompleteAsync(
+                _pendingTransactionService, _senderSessionStore, session,
+                PayjoinSenderSessionStatus.Failed,
+                broadcastTransactionId: null,
+                PayjoinSenderOtherPayment.SkippedFallbackMessage(paidBy)).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             await BroadcastAsync(session, network, fallbackTransaction, cancellationToken).ConfigureAwait(false);
@@ -514,8 +547,9 @@ internal sealed class PayjoinSenderSessionProcessor(
 
     /// <summary>
     /// Ends a session the plugin can no longer drive, through the shared terminator: the
-    /// signed original goes out when it exists, and a fallback the node refuses transiently
-    /// leaves the session in place for the next tick to retry.
+    /// signed original goes out when it exists and the wallet has not paid the destination
+    /// another way, and a fallback the node refuses transiently leaves the session in place for
+    /// the next tick to retry.
     /// </summary>
     private async Task FailSessionAsync(
         PayjoinSenderSessionState session,
@@ -537,6 +571,7 @@ internal sealed class PayjoinSenderSessionProcessor(
             _pendingTransactionService,
             _explorerClientProvider.GetExplorerClient(network),
             network.NBitcoinNetwork,
+            _otherPaymentLookup,
             session,
             message,
             cancellationToken).ConfigureAwait(false);
