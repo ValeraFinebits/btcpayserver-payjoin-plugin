@@ -16,7 +16,7 @@
 
   <ItemGroup Label="BTCPay Server integration">
     <PackageVersion Include="NBXplorer.Client" Version="5.0.13" />
-    <PackageVersion Include="System.Formats.Cbor" Version="11.0.0" />
+    <PackageVersion Include="System.Formats.Cbor" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="xUnit">
