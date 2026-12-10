@@ -1,25 +1,19 @@
-# Install Async Payjoin (Alpha)
+# Install Async Payjoin (Beta)
 
 > [!WARNING]
-> Test on a separate BTCPay Server instance with funds you can afford to lose. This alpha can disrupt payments or lose funds; a separate store on a production instance is not isolation.
+> Test on a separate BTCPay Server instance with funds you can afford to lose. This beta can disrupt payments or lose funds; a separate store on a production instance is not isolation.
 
 Installation requires server administrator access and BTCPay Server 2.5.0 or later.
 
 ## Install
 
-1. Open the top-right **Server Settings → Policies** menu. Enable **Show plugins in pre-release** and save.
-
-   ![Server Settings menu open on Policies, with the pre-release plugin switch visible](images/01-server-settings-menu.png)
-
-2. Open the top-right **Plugins → Plugin Directory** menu. Find **Async Payjoin (Alpha)** by **ValeraFinebits**; if this unlisted release is absent, open its [plugin page](https://plugin-builder.btcpayserver.org/public/plugins/async-payjoin) directly.
+1. Open the top-right **Plugins → Plugin Directory** menu. Find **Async Payjoin (Beta)** by **ValeraFinebits** and select version **0.5.1**.
 
    ![Top-right Plugins menu with Plugin Directory and Installed Plugins links](images/02-plugins-menu.png)
 
-3. On the plugin page, select **Install in BTCPay Server → Install → Restart now**. When BTCPay returns, open **Plugins → Installed Plugins** and check the author and version.
+2. On the plugin page, select **Install in BTCPay Server → Install → Restart now**. When BTCPay returns, open **Plugins → Installed Plugins** and check the author and version.
 
-   ![Async Payjoin plugin page with the Install in BTCPay Server button](images/03-plugin-install.png)
-
-   ![Installed Plugins page with the Plugins menu and installed Async Payjoin version](images/04-installed-plugin.png)
+For manual installation or an upgrade from Alpha RC3, download `BTCPayServer.Plugins.AsyncPayjoin.btcpay` from the [Beta RC4 release](https://github.com/ValeraFinebits/btcpayserver-payjoin-plugin/releases/tag/v0.5.1-beta.rc.4). Upload the file in **Plugins → Installed Plugins → Upload plugin**, then select **Restart now**. Upgrading from Alpha RC3 records a metadata-only database migration on startup.
 
 Async Payjoin is enabled by default for stores without saved plugin settings. Disable it in stores outside this test.
 
@@ -40,8 +34,10 @@ Async Payjoin supports hot wallets created or restored through BTCPay when the w
 
    ![Payments menu with Invoices selected and the Create Invoice button](images/07-create-invoice-menu.png)
 
-2. Send a payment. On the receiving store's **Dashboard → Recent Transactions**, find the matching transaction labeled **Async Payjoin**. In RC2 this label confirms Payjoin but does not distinguish v1 from v2; use your sending wallet's result to confirm v2. The invoice settles after the required confirmations.
+2. Send a payment. On the receiving store's **Dashboard → Recent Transactions**, find the matching transaction labeled **Async Payjoin**. Use your sending wallet's result to confirm v2. The invoice settles after the required confirmations.
 
    ![Store Dashboard showing the Async Payjoin label in Recent Transactions](images/08-recent-transactions.png)
+
+BTCPay Server 2.5 removed built-in Payjoin v1. Bitcoin checkout falls back to **Standard Bitcoin** when Async Payjoin is unavailable.
 
 If **Async Payjoin** is missing at checkout, check the store settings and overview. For help, [report an issue](https://github.com/ValeraFinebits/btcpayserver-payjoin-plugin/issues) with server/plugin versions, network, sender wallet, and reproduction steps; remove sensitive data from logs. Report vulnerabilities privately through [SECURITY.md](../SECURITY.md).
