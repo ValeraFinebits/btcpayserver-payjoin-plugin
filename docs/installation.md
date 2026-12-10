@@ -7,7 +7,7 @@ Installation requires server administrator access and BTCPay Server 2.5.0 or lat
 
 ## Install
 
-1. Open the top-right **Plugins → Plugin Directory** menu. Find **Async Payjoin (Beta)** by **ValeraFinebits** and select version **0.5.1**.
+1. Open the top-right **Plugins → Plugin Directory** menu. In the search field, enter the full plugin name **Async Payjoin (Beta)** or `async-payjoin`. Open the result by **ValeraFinebits** and select version **0.5.1**.
 
    ![Top-right Plugins menu with Plugin Directory and Installed Plugins links](images/02-plugins-menu.png)
 
