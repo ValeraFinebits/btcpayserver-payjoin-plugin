@@ -594,6 +594,26 @@ public sealed class PayjoinReceiverSessionStore
         }
     }
 
+    internal bool ShortenInputReservations(DatabaseBackedReceiverPersister owner, DateTimeOffset expiresAt)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        return WriteWithConcurrencyRetry(context =>
+        {
+            var sessionData = context.ReceiverSessions.SingleOrDefault(x => x.InvoiceId == owner.InvoiceId)
+                ?? throw new PayjoinSessionStaleException();
+            CheckOwner(owner, sessionData);
+            var longer = context.ReceiverInputReservations
+                .Where(x => x.InvoiceId == owner.InvoiceId)
+                .AsEnumerable()
+                .Where(x => x.ExpiresAt > expiresAt)
+                .ToArray();
+            if (longer.Length == 0) return false;
+            foreach (var reservation in longer) reservation.ExpiresAt = expiresAt;
+            context.SaveChanges();
+            return true;
+        });
+    }
+
     public int CleanupExpiredInputReservations(DateTimeOffset now)
     {
         Dictionary<string, Guid>? owners = null;

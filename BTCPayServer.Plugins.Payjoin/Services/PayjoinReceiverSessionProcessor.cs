@@ -29,6 +29,14 @@ internal sealed class PayjoinReceiverSessionProcessor(
     internal const int MaxConcurrentReceiverSessions = 16;
     internal const int MaxConcurrentMailboxPolls = 8;
 
+    // How long a coin stays reserved after its proposal is posted. A sender signs and broadcasts
+    // within moments of fetching the proposal, and after posting the session no longer needs the
+    // reservation, so the coin is released for later payjoins instead of waiting for the
+    // monitoring deadline. Once released, the coin may be offered to a later payjoin; if the
+    // first sender broadcasts after all, both proposals spend that coin, only one can confirm,
+    // and each pays the merchant.
+    internal static readonly TimeSpan PostedProposalInputHold = TimeSpan.FromMinutes(10);
+
     private static readonly Action<ILogger, string, Exception?> LogPayjoinReceiverPollingFailedForInvoice =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, nameof(LogPayjoinReceiverPollingFailedForInvoice)),
             "Payjoin receiver polling failed for {InvoiceId}");
@@ -343,6 +351,7 @@ internal sealed class PayjoinReceiverSessionProcessor(
                     await _stateProcessor.ProcessPendingFallbackAsync(stateContext, pendingFallback.Inner, stoppingToken).ConfigureAwait(false);
                     break;
                 case ReceiveSession.Monitor:
+                    _sessionStore.ShortenInputReservations(persister, DateTimeOffset.UtcNow + PostedProposalInputHold);
                     break;
                 case ReceiveSession.Closed:
                     RemoveSession(session.InvoiceId, "receiver session closed", session.SessionInstanceId);
@@ -567,7 +576,8 @@ internal sealed class PayjoinReceiverSessionProcessor(
 
     private static DateTimeOffset GetReservationExpiresAt(PayjoinReceiverSessionState session)
     {
-        // TODO: Revisit whether receiver-input reservations should always live until MonitoringExpiresAt or use a shorter policy-derived lifetime.
+        // Until the proposal is posted the session may still need to sign or post again with this
+        // coin, so it is held for the whole session. Posting shortens the hold (PostedProposalInputHold).
         return session.MonitoringExpiresAt;
     }
 

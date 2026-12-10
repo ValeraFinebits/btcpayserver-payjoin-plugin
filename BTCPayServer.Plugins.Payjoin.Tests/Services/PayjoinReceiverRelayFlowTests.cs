@@ -1823,6 +1823,52 @@ public partial class PayjoinReceiverRelayFlowTests
     }
 
     [Fact]
+    public async Task PostedProposalReleasesItsInputLongBeforeTheMonitoringDeadline()
+    {
+        using var fixture = new ReceiverFixture();
+        using var proposal = await fixture.PrepareProposalAsync();
+        await SeedCommittedBridgeAsync(fixture);
+        var monitoringDeadline = DateTimeOffset.UtcNow.AddDays(1);
+        using (var context = fixture.Factory.CreateContext())
+        {
+            context.ReceiverInputReservations.Add(new PayjoinReceiverInputReservationData
+            {
+                InvoiceId = "invoice",
+                StoreId = "store",
+                TransactionId = new string('c', 64),
+                OutputIndex = 0,
+                ReservedAt = DateTimeOffset.UtcNow,
+                ExpiresAt = monitoringDeadline
+            });
+            await context.SaveChangesAsync(global::Xunit.TestContext.Current.CancellationToken);
+        }
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        using (var replay = fixture.Replay())
+        using (var state = replay.State())
+        {
+            Assert.IsType<ReceiveSession.Monitor>(state);
+        }
+
+        // A proposal nobody signs must not keep the coin for the whole monitoring window.
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        DateTimeOffset heldUntil;
+        using (var context = fixture.Factory.CreateContext())
+        {
+            heldUntil = Assert.Single(context.ReceiverInputReservations).ExpiresAt;
+        }
+        Assert.True(heldUntil <= DateTimeOffset.UtcNow.AddMinutes(10), $"input held until {heldUntil:O}");
+        Assert.True(heldUntil > DateTimeOffset.UtcNow.AddMinutes(9), $"input held until {heldUntil:O}");
+
+        // Later ticks must not extend the hold.
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+        using (var context = fixture.Factory.CreateContext())
+        {
+            Assert.Equal(heldUntil, Assert.Single(context.ReceiverInputReservations).ExpiresAt);
+        }
+    }
+
+    [Fact]
     public async Task PostPersistenceFailureDoesNotQuarantineRelay()
     {
         using var fixture = new ReceiverFixture();
