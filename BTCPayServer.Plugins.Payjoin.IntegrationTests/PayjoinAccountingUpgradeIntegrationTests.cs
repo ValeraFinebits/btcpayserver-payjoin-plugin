@@ -120,6 +120,7 @@ public class PayjoinAccountingUpgradeIntegrationTests(ITestOutputHelper helper) 
                 new PayjoinStalePaidOverCorrectionService(invoiceRepository),
                 new PayjoinPlatformPaymentRecorder(paymentService),
                 events, handlers, networkProvider, reader, new NoOpTransactionLabeler(),
+                new AlwaysLiveProbe(), new PayjoinInvoiceEventPublisher(events, NullLogger<PayjoinInvoiceEventPublisher>.Instance),
                 NullLogger<PayjoinAccountingPaymentService>.Instance);
             using var poller = new PayjoinReceiverPoller(
                 new PayjoinReceiverSessionStore(pluginFactory, detector), new NoOpSessionProcessor(),
@@ -173,6 +174,12 @@ public class PayjoinAccountingUpgradeIntegrationTests(ITestOutputHelper helper) 
     private sealed class NoOpSessionProcessor : IPayjoinReceiverSessionProcessor
     {
         public Task ProcessTickAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+    }
+
+    private sealed class AlwaysLiveProbe : IPayjoinTransactionLivenessProbe
+    {
+        public Task<PayjoinTransactionLiveness> ProbeAsync(BTCPayNetwork network, Transaction transaction, bool requireFreshLiveVerdict, CancellationToken cancellationToken) =>
+            Task.FromResult(PayjoinTransactionLiveness.Live);
     }
 
     private sealed class NoOpTransactionLabeler : IPayjoinTransactionLabeler

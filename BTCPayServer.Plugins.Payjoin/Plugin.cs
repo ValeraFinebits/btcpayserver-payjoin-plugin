@@ -72,6 +72,7 @@ public class Plugin : BaseBTCPayServerPlugin
         applicationBuilder.AddSingleton<IPayjoinPlatformPaymentRecorder, PayjoinPlatformPaymentRecorder>();
         applicationBuilder.AddSingleton<IPayjoinWalletTransactionReader, PayjoinWalletTransactionReader>();
         applicationBuilder.AddSingleton<IPayjoinTransactionLabeler, PayjoinTransactionLabeler>();
+        applicationBuilder.AddSingleton<IPayjoinTransactionLivenessProbe, PayjoinTransactionLivenessProbe>();
         applicationBuilder.AddSingleton(provider => new PayjoinBridgeAttentionService(
             provider.GetRequiredService<IPayjoinAccountingBridgeService>()));
         applicationBuilder.AddSingleton<IPayjoinAccountingPaymentService, PayjoinAccountingPaymentService>();

@@ -67,7 +67,7 @@ internal static class PayjoinSenderBroadcaster
                 reason.Contains("replacement", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsAlreadyBroadcast(NBXplorer.Models.BroadcastResult result)
+    internal static bool IsAlreadyBroadcast(NBXplorer.Models.BroadcastResult result)
     {
         // Bitcoin Core answers a transaction it already has in one of two ways: a dedicated code
         // when the transaction is mined, and the generic rejection code with a reason string when

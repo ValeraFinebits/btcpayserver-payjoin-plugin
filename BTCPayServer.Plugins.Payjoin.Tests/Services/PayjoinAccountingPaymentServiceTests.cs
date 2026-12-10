@@ -453,6 +453,186 @@ public class PayjoinAccountingPaymentServiceTests
         return PayjoinAccountingPaymentService.ResolveFinalOutputIndex(finalTransaction, bridge);
     }
 
+    [Fact]
+    public async Task ReconcileDoesNotCreditAnUnconfirmedFinalTransactionTheWalletReportsAsReplaced()
+    {
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0, replacedBy: uint256.Parse("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"));
+
+        var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.Null(result);
+        Assert.Empty(fixture.World.Rows);
+        Assert.Empty(fixture.Probe.Calls);
+        Assert.Equal(0, fixture.InvoiceNeedUpdateEvents);
+    }
+
+    [Fact]
+    public async Task ReconcileDoesNotCreditAnUnconfirmedFinalTransactionTheNodeRefuses()
+    {
+        // The replacement only spends the sender's coins: the wallet index still shows the payjoin
+        // transaction as unconfirmed and not replaced, and only the node knows it is gone.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+
+        var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.Null(result);
+        Assert.Empty(fixture.World.Rows);
+        Assert.Equal(0, fixture.InvoiceNeedUpdateEvents);
+        Assert.Empty(fixture.InvoiceEvents.Published);
+    }
+
+    [Fact]
+    public async Task ReconcileStopsCreditingAFinalPaymentOnceItsTransactionIsReplaced()
+    {
+        // Arrange: the payjoin transaction is in the mempool and credited as Processing.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        var credited = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.NotNull(credited);
+        Assert.Equal(PaymentStatus.Processing, credited.Status);
+        Assert.Equal(1, fixture.InvoiceNeedUpdateEvents);
+
+        // Act: the transaction is replaced. The confirmation count stays at zero on every tick.
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+        var retired = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        var repeated = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        // Assert: the payment stops counting toward the invoice, the bridge stays pending (the
+        // returned payment is not settled), and later ticks do not write or announce it again.
+        Assert.NotNull(retired);
+        Assert.NotNull(repeated);
+        Assert.Equal(PaymentStatus.Unaccounted, retired.Status);
+        Assert.Equal(PaymentStatus.Unaccounted, repeated.Status);
+        Assert.Equal(PaymentStatus.Unaccounted, fixture.FinalPayment!.Status);
+        Assert.Empty(fixture.World.Materialize().GetPayments(true));
+        Assert.Equal(2, fixture.InvoiceNeedUpdateEvents);
+        Assert.Equal(2, fixture.StalePaidOverCorrections);
+        var invoiceEvent = Assert.Single(fixture.InvoiceEvents.Published);
+        Assert.Equal(PayjoinInvoiceEventKind.SettlementTransactionReplaced, invoiceEvent.Kind);
+        Assert.Equal(fixture.Bridge.ExpectedFinalTransactionId, invoiceEvent.TransactionId);
+    }
+
+    [Fact]
+    public async Task ReconcileDoesNotReviveAFinalPaymentThePlatformRetired()
+    {
+        // Arrange: the payjoin payment was credited, then the platform found its transaction
+        // replaced and retired it. The wallet index still reports zero confirmations.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        fixture.RetireFinalPaymentAsThePlatformWould();
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+        fixture.Probe.Calls.Clear();
+
+        // Act: several poll ticks.
+        for (var tick = 0; tick < 3; tick++)
+        {
+            var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+            Assert.NotNull(result);
+            Assert.Equal(PaymentStatus.Unaccounted, result.Status);
+        }
+
+        // Assert: the payment stays retired, nothing is rewritten, and each tick insisted on a
+        // fresh answer from the node instead of an earlier "still valid" one.
+        Assert.Equal(PaymentStatus.Unaccounted, fixture.FinalPayment!.Status);
+        Assert.Equal(1, fixture.InvoiceNeedUpdateEvents);
+        Assert.Empty(fixture.InvoiceEvents.Published);
+        Assert.Equal(3, fixture.Probe.Calls.Count);
+        Assert.All(fixture.Probe.Calls, call => Assert.True(call.RequireFreshLiveVerdict));
+    }
+
+    [Fact]
+    public async Task ReconcileCreditsARetiredFinalPaymentAgainOnceItsTransactionIsValidAgain()
+    {
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.Equal(PaymentStatus.Unaccounted, fixture.FinalPayment!.Status);
+
+        // The node accepts the transaction again (for example the conflicting block was reorged out).
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Live;
+        var revived = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.NotNull(revived);
+        Assert.Equal(PaymentStatus.Processing, revived.Status);
+        Assert.True(fixture.Probe.Calls[^1].RequireFreshLiveVerdict);
+
+        fixture.SetFinalTransactionConfirmations(1);
+        var settled = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.NotNull(settled);
+        Assert.Equal(PaymentStatus.Settled, settled.Status);
+        Assert.Single(fixture.World.Materialize().GetPayments(true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconcileChangesNothingWhileTheNodeGivesNoVerdict(bool retiredBefore)
+    {
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+
+        // No payment yet and no verdict: nothing is recorded.
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Unknown;
+        Assert.Null(await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken));
+        Assert.Empty(fixture.World.Rows);
+
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Live;
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        if (retiredBefore)
+        {
+            fixture.RetireFinalPaymentAsThePlatformWould();
+        }
+
+        var expectedStatus = retiredBefore ? PaymentStatus.Unaccounted : PaymentStatus.Processing;
+        var eventsBefore = fixture.InvoiceNeedUpdateEvents;
+
+        // A recorded payment and no verdict: it keeps the status it had.
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Unknown;
+        var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal(expectedStatus, fixture.FinalPayment!.Status);
+        Assert.Equal(eventsBefore, fixture.InvoiceNeedUpdateEvents);
+    }
+
+    [Fact]
+    public async Task ReconcileDoesNotAskTheNodeAboutAConfirmedFinalTransaction()
+    {
+        using var fixture = EndToEndFixture.Create();
+        fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+        fixture.SetFinalTransactionConfirmations(1);
+
+        var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Settled, result.Status);
+        Assert.Empty(fixture.Probe.Calls);
+    }
+
+    [Fact]
+    public async Task ReconcileDoesNotHandTheFinalTransactionToTheNodeWhileOnlyTheFallbackIsCredited()
+    {
+        // While the fallback payment is the one on record, the unconfirmed payjoin transaction
+        // conflicts with it; rebroadcasting it here would make the plugin fight the mempool.
+        using var fixture = EndToEndFixture.Create();
+        fixture.SetFinalTransactionConfirmations(0);
+
+        Assert.Null(await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken));
+        Assert.Empty(fixture.Probe.Calls);
+    }
+
     private static PayjoinAccountingBridgeState CreateBridge(
         string? settlementScript,
         long? expectedFinalOutputIndex,
@@ -504,7 +684,9 @@ public class PayjoinAccountingPaymentServiceTests
             RecordingStalePaidOverCorrectionService staleCorrections,
             EventCounter invoiceNeedUpdateEvents,
             EventAggregator eventAggregator,
-            RecordingTransactionLabeler transactionLabeler)
+            RecordingTransactionLabeler transactionLabeler,
+            ScriptedLivenessProbe livenessProbe,
+            RecordingInvoiceEventPublisher invoiceEvents)
         {
             Service = service;
             World = world;
@@ -519,6 +701,8 @@ public class PayjoinAccountingPaymentServiceTests
             _invoiceNeedUpdateEvents = invoiceNeedUpdateEvents;
             _eventAggregator = eventAggregator;
             Labeler = transactionLabeler;
+            Probe = livenessProbe;
+            InvoiceEvents = invoiceEvents;
         }
 
         private readonly RecordingStalePaidOverCorrectionService _staleCorrections;
@@ -533,6 +717,10 @@ public class PayjoinAccountingPaymentServiceTests
         public PayjoinAccountingPaymentService Service { get; }
 
         public RecordingTransactionLabeler Labeler { get; }
+
+        public ScriptedLivenessProbe Probe { get; }
+
+        public RecordingInvoiceEventPublisher InvoiceEvents { get; }
 
         public InMemoryPaymentWorld World { get; }
 
@@ -550,15 +738,33 @@ public class PayjoinAccountingPaymentServiceTests
 
         public int InvoiceNeedUpdateEvents => _invoiceNeedUpdateEvents.Count;
 
-        public void SetFinalTransactionConfirmations(long confirmations)
+        public void SetFinalTransactionConfirmations(long confirmations, uint256? replacedBy = null)
         {
             _transactionReader.Result = new TransactionResult
             {
                 Transaction = _finalTransaction,
                 TransactionHash = _finalTransaction.GetHash(),
-                Confirmations = confirmations
+                Confirmations = confirmations,
+                ReplacedBy = replacedBy
             };
         }
+
+        // The sender broadcast the payjoin transaction itself, so the platform never recorded a
+        // payment for the fallback transaction.
+        public void ForgetFallbackPayment()
+        {
+            World.Rows.RemoveAll(row => row.Id == FallbackOutPoint.ToString());
+        }
+
+        // What the platform does to a payment when it finds its transaction replaced.
+        public void RetireFinalPaymentAsThePlatformWould()
+        {
+            var payment = World.Materialize().GetPayments(false).Single(p => p.Id == FinalOutPoint.ToString());
+            payment.Status = PaymentStatus.Unaccounted;
+            World.Rows.Single(row => row.Id == payment.Id).SetBlob(payment);
+        }
+
+        public PaymentEntity? FinalPayment => World.Materialize().GetPayments(false).SingleOrDefault(p => p.Id == FinalOutPoint.ToString());
 
         public void RecordFinalPayment(KeyPath? keyPath, int? keyIndex)
         {
@@ -665,6 +871,8 @@ public class PayjoinAccountingPaymentServiceTests
 
             var transactionReader = new ScriptedWalletTransactionReader();
             var transactionLabeler = new RecordingTransactionLabeler();
+            var livenessProbe = new ScriptedLivenessProbe();
+            var invoiceEvents = new RecordingInvoiceEventPublisher();
             var staleCorrections = new RecordingStalePaidOverCorrectionService();
             var eventAggregator = new EventAggregator(new Logs());
             var invoiceNeedUpdateEvents = new EventCounter();
@@ -679,6 +887,8 @@ public class PayjoinAccountingPaymentServiceTests
                 networkProvider,
                 transactionReader,
                 transactionLabeler,
+                livenessProbe,
+                invoiceEvents,
                 NullLogger<PayjoinAccountingPaymentService>.Instance);
 
             return new EndToEndFixture(
@@ -694,7 +904,9 @@ public class PayjoinAccountingPaymentServiceTests
                 staleCorrections,
                 invoiceNeedUpdateEvents,
                 eventAggregator,
-                transactionLabeler);
+                transactionLabeler,
+                livenessProbe,
+                invoiceEvents);
         }
 
         private sealed class EventCounter
@@ -765,6 +977,29 @@ public class PayjoinAccountingPaymentServiceTests
         {
             Calls.Add((walletId, transactionId, invoiceId));
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ScriptedLivenessProbe : IPayjoinTransactionLivenessProbe
+    {
+        public PayjoinTransactionLiveness Verdict { get; set; } = PayjoinTransactionLiveness.Live;
+
+        public List<(uint256 TransactionId, bool RequireFreshLiveVerdict)> Calls { get; } = [];
+
+        public Task<PayjoinTransactionLiveness> ProbeAsync(BTCPayNetwork network, Transaction transaction, bool requireFreshLiveVerdict, CancellationToken cancellationToken)
+        {
+            Calls.Add((transaction.GetHash(), requireFreshLiveVerdict));
+            return Task.FromResult(Verdict);
+        }
+    }
+
+    private sealed class RecordingInvoiceEventPublisher : IPayjoinInvoiceEventPublisher
+    {
+        public List<(PayjoinInvoiceEventKind Kind, string InvoiceId, string? TransactionId)> Published { get; } = [];
+
+        public void Publish(PayjoinInvoiceEventKind kind, string invoiceId, string? transactionId = null)
+        {
+            Published.Add((kind, invoiceId, transactionId));
         }
     }
 
