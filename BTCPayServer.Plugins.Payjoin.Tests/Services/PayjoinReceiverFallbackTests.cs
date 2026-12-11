@@ -124,6 +124,55 @@ public partial class PayjoinReceiverRelayFlowTests
     }
 
     [Fact]
+    public async Task OriginalForAnInvoiceThatNoLongerNeedsTheSessionAmountGetsNoProposalAndIsNotBroadcast()
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync();
+        var requests = fixture.Transport.Responses.Count;
+        fixture.Fallback.SessionAmountStillDueAsync = (_, _, _) => Task.FromResult(false);
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.HasReplyableError>(fixture);
+        var check = Assert.Single(fixture.Fallback.AmountChecks);
+        Assert.Equal(("invoice", (ulong?)50_000), check);
+        Assert.Empty(fixture.Fallback.PaymentChecks);
+        Assert.Equal(1, fixture.Fallback.Log.Events.Count(id => id == 4));
+
+        // The sender is told, and with no accepted Original there is nothing left to broadcast.
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.Closed>(fixture);
+        Assert.True(fixture.Transport.Responses.Count > requests);
+        Assert.Empty(fixture.Fallback.Calls);
+        Assert.Equal(0, fixture.Outputs.Calls);
+        Assert.Equal(0, fixture.Inputs.Calls);
+        Assert.Equal(0, fixture.ProposalSigner.Calls);
+    }
+
+    [Fact]
+    public async Task FailedInvoiceAmountLookupPreparesNoProposalUntilItSucceeds()
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync();
+        fixture.Fallback.SessionAmountStillDueAsync = (_, _, _) =>
+            Task.FromException<bool>(new HttpRequestException("Injected invoice lookup failure."));
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.UncheckedOriginalPayload>(fixture);
+        Assert.Equal(0, fixture.Outputs.Calls);
+        Assert.Equal(0, fixture.ProposalSigner.Calls);
+
+        fixture.Fallback.SessionAmountStillDueAsync = (_, _, _) => Task.FromResult(true);
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Assert.Equal(1, fixture.Outputs.Calls);
+        Assert.Equal(2, fixture.Fallback.AmountChecks.Count);
+        Assert.Equal(0, fixture.Fallback.Log.Events.Count(id => id == 4));
+    }
+
+    [Fact]
     public async Task FailedInvoicePaymentLookupRetriesBeforeBroadcasting()
     {
         using var fixture = new ReceiverFixture();
@@ -636,6 +685,14 @@ public partial class PayjoinReceiverRelayFlowTests
         {
             PaymentChecks.Add((invoiceId, original.ToArray()));
             return InvoicePaidOtherwiseAsync(invoiceId, original, token);
+        }
+        public List<(string InvoiceId, ulong? AmountSats)> AmountChecks { get; } = [];
+        public Func<string, ulong?, CancellationToken, Task<bool>> SessionAmountStillDueAsync { get; set; }
+            = (_, _, _) => Task.FromResult(true);
+        public Task<bool> IsSessionAmountStillDueAsync(string invoiceId, ulong? amountSats, CancellationToken token)
+        {
+            AmountChecks.Add((invoiceId, amountSats));
+            return SessionAmountStillDueAsync(invoiceId, amountSats, token);
         }
     }
 
