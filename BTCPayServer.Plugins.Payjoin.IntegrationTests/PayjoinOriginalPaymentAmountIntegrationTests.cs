@@ -71,14 +71,21 @@ public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelp
         await RunScenarioAsync("contributed-input-recovery", null, unavailableContributedInput: true).ConfigureAwait(true);
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [Fact]
     [Trait("Integration", "Integration")]
-    public async Task ExactOriginalPaymentCompletesPayjoinAndCreditsOnlySenderAmount(bool changeDueAfterSessionCreation, bool disableOutputSubstitution)
+    public async Task ExactOriginalPaymentCompletesPayjoinAndCreditsOnlySenderAmount()
     {
-        await RunScenarioAsync("exact", amountOverride: null, changeDueAfterSessionCreation, disableOutputSubstitution: disableOutputSubstitution).ConfigureAwait(true);
+        await RunScenarioAsync("exact", amountOverride: null).ConfigureAwait(true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Integration", "Integration")]
+    public async Task SessionAmountThatNoLongerMatchesTheRemainingDueGetsNoProposal(bool disableOutputSubstitution)
+    {
+        await RunScenarioAsync("stale-session-amount", amountOverride: null, changeDueAfterSessionCreation: true,
+            disableOutputSubstitution: disableOutputSubstitution).ConfigureAwait(true);
     }
 
     [Theory]
@@ -707,6 +714,23 @@ public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelp
                     Assert.NotNull(await tester.ExplorerNode.GetTxOutAsync(outpoint.Hash, checked((int)outpoint.N), true, cts.Token).ConfigureAwait(true));
                 return;
             }
+            if (changeDueAfterSessionCreation)
+            {
+                await AsyncPolling.WaitUntilAsync(OutcomeTimeout, PollInterval,
+                    _ => Task.FromResult(rejectionLog.DeclinedForAmount(paymentContext.InvoiceId)), shouldRetry: null,
+                    _ => $"Receiver prepared a proposal for a session amount the invoice no longer needs. Sender failure: {payTask.Exception?.GetBaseException().Message}", cts.Token).ConfigureAwait(true);
+                senderCancellation.Cancel();
+                Assert.NotNull(await Record.ExceptionAsync(() => payTask).ConfigureAwait(true));
+                AssertNoReceiverReservations(tester, paymentContext.InvoiceId);
+                await AssertReceiverCoinsUnspentAsync(tester, paymentContext.ReceiverOutpointsBeforePayment, cts.Token).ConfigureAwait(true);
+                Assert.True((await tester.ExplorerNode.TestMempoolAcceptAsync(original, cancellationToken: cts.Token).WaitAsync(cts.Token).ConfigureAwait(true)).IsAllowed,
+                    "The declined original must not have been broadcast.");
+                var partial = await tester.PayTester.GetService<InvoiceRepository>().GetInvoice(paymentContext.InvoiceId).ConfigureAwait(true);
+                Assert.Equal(PriorPartialPayment, Assert.Single(AccountedPayments(partial, paymentContext.PaymentMethodId)).Value);
+                Assert.Equal(InvoiceStatus.New, partial.GetInvoiceState().Status);
+                TestLogs.LogInformation($"Stale session amount declined: invoice={paymentContext.InvoiceId}; original={original.GetHash()}; credit={PriorPartialPayment}; proposal=none; broadcast=none");
+                return;
+            }
             if (amountOverride is null)
             {
                 if (inputOutage is not null)
@@ -745,8 +769,8 @@ public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelp
                     Assert.Contains(payment.ProposalTransaction.Inputs, input => input.PrevOut.ToString() == inputOutage.Lookups.First());
                 }
                 await AssertConfirmedPayjoinAccountingAsync(tester, paymentContext, payment,
-                    expectedPaymentCount: changeDueAfterSessionCreation ? 2 : 1, cts.Token,
-                    expectedTotal: changeDueAfterSessionCreation ? InvoicePrice + PriorPartialPayment : InvoicePrice,
+                    expectedPaymentCount: 1, cts.Token,
+                    expectedTotal: InvoicePrice,
                     disableOutputSubstitution: disableOutputSubstitution).ConfigureAwait(true);
                 return;
             }
@@ -1226,12 +1250,18 @@ public sealed class PayjoinOriginalPaymentAmountIntegrationTests(ITestOutputHelp
             message.Contains(invoiceId, StringComparison.Ordinal) &&
             message.Contains("original payment amount does not match the pinned invoice amount", StringComparison.Ordinal));
 
-        public ILogger CreateLogger(string categoryName) => categoryName == typeof(PayjoinReceiverSessionProcessor).FullName ? this : NullLogger.Instance;
+        public bool DeclinedForAmount(string invoiceId) => _rejections.Any(message =>
+            message.Contains(invoiceId, StringComparison.Ordinal) &&
+            message.Contains("no longer needs the session amount", StringComparison.Ordinal));
+
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == typeof(PayjoinReceiverSessionProcessor).FullName || categoryName == typeof(PayjoinReceiverStateProcessor).FullName
+                ? this : NullLogger.Instance;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (eventId.Id == 19)
+            if (eventId.Id == 19 || eventId.Id == 4)
             {
                 _rejections.Enqueue(formatter(state, exception));
             }
