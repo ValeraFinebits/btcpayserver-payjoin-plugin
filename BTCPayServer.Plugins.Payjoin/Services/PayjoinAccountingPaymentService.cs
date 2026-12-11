@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -59,7 +60,7 @@ internal sealed class PayjoinAccountingPaymentService(
             "Payjoin accounting could not record a payment for the final transaction of {InvoiceId}");
     private static readonly Action<ILogger, string, string, Exception?> LogPayjoinAccountingFinalTransactionReplaced =
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(15, nameof(LogPayjoinAccountingFinalTransactionReplaced)),
-            "Payjoin accounting final transaction {TransactionId} for {InvoiceId} was replaced and is not credited");
+            "Payjoin accounting final transaction {TransactionId} for {InvoiceId} was replaced or dropped by the node and is not credited");
     private readonly IPayjoinInvoiceLookup _invoiceLookup = invoiceLookup;
     private readonly IPayjoinStalePaidOverCorrectionService _stalePaidOverCorrectionService = stalePaidOverCorrectionService;
     private readonly IPayjoinPlatformPaymentRecorder _paymentRecorder = paymentRecorder;
@@ -71,6 +72,13 @@ internal sealed class PayjoinAccountingPaymentService(
     private readonly IPayjoinTransactionLivenessProbe _livenessProbe = livenessProbe;
     private readonly IPayjoinInvoiceEventPublisher _invoiceEventPublisher = invoiceEventPublisher;
     private readonly ILogger<PayjoinAccountingPaymentService> _logger = logger;
+
+    // A final transaction that was refused before it was ever credited has no payment to mark, and
+    // reconciliation sees it again on every tick, so what was already written to the invoice is
+    // remembered here. The memory lasts as long as the process: after a restart the invoice can
+    // get the same line once more.
+    private const int MaxRememberedUncreditedTransactions = 1024;
+    private readonly ConcurrentDictionary<(string InvoiceId, string TransactionId), bool> _announcedUncreditedTransactions = new();
 
     public async Task<PaymentEntity?> ReconcileWithFinalTransactionAsync(PayjoinAccountingBridgeState bridge, CancellationToken cancellationToken)
     {
@@ -255,7 +263,23 @@ internal sealed class PayjoinAccountingPaymentService(
         // The bridge stays pending either way: if the transaction becomes valid again (for example
         // after a reorg) a later tick credits it, and otherwise the bridge expires into the
         // attention list like any other payjoin that never settled.
-        if (finalPayment is null || finalPayment.Status == PaymentStatus.Unaccounted)
+        if (finalPayment is null)
+        {
+            if (_announcedUncreditedTransactions.Count >= MaxRememberedUncreditedTransactions)
+            {
+                _announcedUncreditedTransactions.Clear();
+            }
+
+            if (_announcedUncreditedTransactions.TryAdd((bridge.InvoiceId, bridge.ExpectedFinalTransactionId!), true))
+            {
+                LogPayjoinAccountingFinalTransactionReplaced(_logger, bridge.ExpectedFinalTransactionId!, bridge.InvoiceId, null);
+                _invoiceEventPublisher.Publish(PayjoinInvoiceEventKind.SettlementTransactionReplaced, bridge.InvoiceId, bridge.ExpectedFinalTransactionId);
+            }
+
+            return null;
+        }
+
+        if (finalPayment.Status == PaymentStatus.Unaccounted)
         {
             return finalPayment;
         }

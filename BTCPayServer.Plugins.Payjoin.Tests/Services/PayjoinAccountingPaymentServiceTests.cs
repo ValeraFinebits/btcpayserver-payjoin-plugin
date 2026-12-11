@@ -479,11 +479,17 @@ public class PayjoinAccountingPaymentServiceTests
         fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
 
         var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        var repeated = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
 
+        // No payment exists to mark, so the invoice log is where the owner learns of it: one
+        // line, not one per tick.
         Assert.Null(result);
+        Assert.Null(repeated);
         Assert.Empty(fixture.World.Rows);
         Assert.Equal(0, fixture.InvoiceNeedUpdateEvents);
-        Assert.Empty(fixture.InvoiceEvents.Published);
+        var invoiceEvent = Assert.Single(fixture.InvoiceEvents.Published);
+        Assert.Equal(PayjoinInvoiceEventKind.SettlementTransactionReplaced, invoiceEvent.Kind);
+        Assert.Equal(fixture.Bridge.ExpectedFinalTransactionId, invoiceEvent.TransactionId);
     }
 
     [Fact]

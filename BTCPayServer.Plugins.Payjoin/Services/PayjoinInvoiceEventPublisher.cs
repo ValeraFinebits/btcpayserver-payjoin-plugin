@@ -56,7 +56,7 @@ internal sealed class PayjoinInvoiceEventPublisher(EventAggregator eventAggregat
                 PayjoinInvoiceEventKind.Failed =>
                     ("Payjoin settlement needs attention. Settlement reconciliation failed. Review the Async Payjoin page.", InvoiceEventData.EventSeverity.Warning),
                 PayjoinInvoiceEventKind.SettlementTransactionReplaced when !string.IsNullOrEmpty(transactionId) =>
-                    ($"Payjoin transaction {transactionId} was replaced and no longer counts toward this invoice.", InvoiceEventData.EventSeverity.Warning),
+                    ($"Payjoin transaction {transactionId} was replaced or dropped from the mempool and does not count toward this invoice unless it confirms.", InvoiceEventData.EventSeverity.Warning),
                 PayjoinInvoiceEventKind.RetryRequested => ("Payjoin settlement retry requested.", InvoiceEventData.EventSeverity.Info),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown or incomplete Payjoin invoice event.")
             };
