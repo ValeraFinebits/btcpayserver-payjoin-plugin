@@ -94,6 +94,36 @@ public class PayjoinReceiverOutputBuilderIntegrationTests(ITestOutputHelper help
         Assert.Null(hotWalletKeyInformation);
     }
 
+    [Fact]
+    [Trait("Integration", "Integration")]
+    public async Task ColdWalletSettingThatCannotBeReadGetsNoSettlementOutputs()
+    {
+        using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
+        using var tester = CreateServerTester(newDb: true);
+        var context = await PayjoinAccountTestHelper
+            .CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token)
+            .ConfigureAwait(true);
+        await PayjoinIntegrationTestSupport.EnablePayjoinAsync(tester, context.Merchant.StoreId, settings =>
+        {
+            settings.ColdWalletDerivationScheme = "not-a-derivation-scheme";
+        }, cts.Token).ConfigureAwait(true);
+
+        var outputBuilder = tester.PayTester.GetService<IPayjoinReceiverOutputBuilder>();
+        using var receiverKey = new Key();
+
+        var buildResult = await outputBuilder.TryCreateSettlementOutputsAsync(
+            context.Merchant.StoreId,
+            "unreadable-cold-wallet-test",
+            receiverKey.PubKey.WitHash.ScriptPubKey.ToBytes(),
+            preserveReceiverScript: false,
+            pinnedSettlementAmountSats: SettlementAmountSats,
+            cancellationToken: cts.Token).ConfigureAwait(true);
+
+        // The store's hot wallet could have supplied an address here. It must not be used.
+        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.InvalidDestination, buildResult.Status);
+        Assert.Null(buildResult.Outputs);
+    }
+
     [Theory]
     [InlineData(true, "matching")]
     [InlineData(false, "matching")]
