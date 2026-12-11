@@ -136,10 +136,23 @@ internal sealed class PayjoinAccountingPaymentService(
             return null;
         }
 
+        // When the settlement output pays the invoice address, the platform's own listener records
+        // the payment at the whole output value, which includes the receiver's contributed coin.
+        // Bring it down to the pinned amount before anything else, so the larger value never
+        // stands while the node gives no verdict.
+        var accountedValue = Money.Satoshis(accountedValueSats).ToDecimal(MoneyUnit.BTC);
+        if (finalPayment is not null && finalPayment.Value != accountedValue)
+        {
+            finalPayment.Value = accountedValue;
+            await _paymentRecorder.UpdatePaymentsAsync([finalPayment]).ConfigureAwait(false);
+            await _stalePaidOverCorrectionService.ClearStalePaidOverAsync(bridge.InvoiceId).ConfigureAwait(false);
+            _eventAggregator.Publish(new InvoiceNeedUpdateEvent(accountingContext.Invoice.Id));
+        }
+
         // Zero confirmations says only that the wallet index once saw the transaction, not that it
         // can still confirm. A transaction that was replaced keeps reporting zero
         // confirmations, so the confirmation count alone must never credit or re-credit a payment.
-        switch (await GetFinalTransactionLivenessAsync(accountingContext, finalTx, finalPayment, cancellationToken).ConfigureAwait(false))
+        switch (await GetFinalTransactionLivenessAsync(accountingContext, finalTx, finalPayment, trackedPayment, cancellationToken).ConfigureAwait(false))
         {
             case PayjoinTransactionLiveness.Dead:
                 return await RetireReplacedFinalPaymentAsync(accountingContext, bridge, finalPayment).ConfigureAwait(false);
@@ -213,7 +226,7 @@ internal sealed class PayjoinAccountingPaymentService(
         return finalPayment;
     }
 
-    private async Task<PayjoinTransactionLiveness> GetFinalTransactionLivenessAsync(AccountingContext accountingContext, NBXplorer.Models.TransactionResult finalTx, PaymentEntity? finalPayment, CancellationToken cancellationToken)
+    private async Task<PayjoinTransactionLiveness> GetFinalTransactionLivenessAsync(AccountingContext accountingContext, NBXplorer.Models.TransactionResult finalTx, PaymentEntity? finalPayment, PaymentEntity? trackedPayment, CancellationToken cancellationToken)
     {
         if (finalTx.Confirmations >= 1)
         {
@@ -228,7 +241,12 @@ internal sealed class PayjoinAccountingPaymentService(
         // The wallet index reports a replacement only when the conflict spends a coin of a tracked
         // wallet. A replacement that only spends the sender's coins is invisible to it, so the node is
         // asked directly. A payment that is currently not counted is revived only on a fresh answer.
-        var requireFreshLiveVerdict = finalPayment is { Status: PaymentStatus.Unaccounted };
+        // The fallback and the final transaction spend the same coins, so when both payments count
+        // at once one of them is already gone, and a remembered answer cannot tell which.
+        var bothPaymentsCount = finalPayment is { Accounted: true } &&
+                                trackedPayment is { Accounted: true } &&
+                                trackedPayment.Id != finalPayment.Id;
+        var requireFreshLiveVerdict = finalPayment is { Status: PaymentStatus.Unaccounted } || bothPaymentsCount;
         return await _livenessProbe.ProbeAsync(accountingContext.Network, finalTx.Transaction, requireFreshLiveVerdict, cancellationToken).ConfigureAwait(false);
     }
 

@@ -633,6 +633,122 @@ public class PayjoinAccountingPaymentServiceTests
         Assert.Empty(fixture.Probe.Calls);
     }
 
+    [Fact]
+    public async Task ReconcileDoesNotCreditAgainARetiredFinalPaymentTheWalletReportsAsReplaced()
+    {
+        // Arrange: the payjoin payment was credited, then the platform found its transaction
+        // replaced and retired it. The wallet index reports the replacement.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        var credited = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.NotNull(credited);
+        Assert.Equal(PaymentStatus.Processing, credited.Status);
+        fixture.RetireFinalPaymentAsThePlatformWould();
+        fixture.SetFinalTransactionConfirmations(0, replacedBy: uint256.One);
+
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.Empty(fixture.World.Materialize().GetPayments(true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReconcileCountsOnlyTheOriginalOnceItReplacedThePayjoin(bool walletReportsTheReplacement)
+    {
+        // Arrange: the payjoin transaction was seen first and credited.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        Assert.NotNull(await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken));
+
+        // Act: the original replaces it and the platform credits the original. Either the wallet
+        // index reports the replacement or only the node knows.
+        fixture.RecordFallbackPaymentAsThePlatformWould();
+        if (walletReportsTheReplacement)
+        {
+            fixture.SetFinalTransactionConfirmations(0, replacedBy: fixture.FallbackOutPoint.Hash);
+        }
+        else
+        {
+            fixture.Probe.Verdict = PayjoinTransactionLiveness.Dead;
+        }
+
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        // Assert: one transfer, one counted payment.
+        var accounted = Assert.Single(fixture.World.Materialize().GetPayments(true));
+        Assert.Equal(fixture.FallbackOutPoint.ToString(), accounted.Id);
+    }
+
+    [Fact]
+    public async Task ReconcileAsksTheNodeAgainWhileTheOriginalAndThePayjoinBothCount()
+    {
+        // Both transactions spend the same coins, so one of the two payments is already gone and
+        // an earlier "still valid" answer about the payjoin cannot be trusted.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.SetFinalTransactionConfirmations(0);
+        Assert.NotNull(await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken));
+        Assert.False(Assert.Single(fixture.Probe.Calls).RequireFreshLiveVerdict);
+
+        fixture.RecordFallbackPaymentAsThePlatformWould();
+        fixture.Probe.Calls.Clear();
+        await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        Assert.True(Assert.Single(fixture.Probe.Calls).RequireFreshLiveVerdict);
+    }
+
+    [Fact]
+    public async Task ReconcileRetiresThePayjoinPaymentWhenAReorgConfirmsTheOriginalInstead()
+    {
+        // Arrange: the payjoin confirmed once (not yet settled at this speed policy) and the
+        // fallback payment was retired.
+        using var fixture = EndToEndFixture.Create(speedPolicy: SpeedPolicy.LowSpeed);
+        fixture.SetFinalTransactionConfirmations(1);
+        var credited = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+        Assert.NotNull(credited);
+        Assert.Equal(PaymentStatus.Processing, credited.Status);
+        var fallback = fixture.World.Materialize().GetPayments(false).Single(p => p.Id == fixture.FallbackOutPoint.ToString());
+        Assert.Equal(PaymentStatus.Unaccounted, fallback.Status);
+
+        // Act: a reorg confirms the original in the new chain and the payjoin conflicts with it.
+        fixture.SetFinalTransactionConfirmations(-1, replacedBy: fixture.FallbackOutPoint.Hash);
+        fixture.Probe.Calls.Clear();
+        var result = await fixture.Service.ReconcileWithFinalTransactionAsync(fixture.Bridge, TestContext.Current.CancellationToken);
+
+        // Assert: the payjoin payment stops counting without asking the node. The fallback payment
+        // is left to the platform's listener, which recomputes it from its own confirmations.
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Unaccounted, fixture.FinalPayment!.Status);
+        Assert.Empty(fixture.Probe.Calls);
+        Assert.DoesNotContain(fixture.World.Materialize().GetPayments(true), p => p.Id == fixture.FinalOutPoint.ToString());
+    }
+
+    [Theory]
+    [InlineData("Live")]
+    [InlineData("Unknown")]
+    [InlineData("Dead")]
+    public async Task ReconcileBringsAPlatformRecordedFinalPaymentDownToThePinnedAmount(string verdict)
+    {
+        // Arrange: the settlement output pays the invoice address, so the platform's listener
+        // recorded the payment itself at the whole output value: 50,000 sats for a 40,000 sat pin.
+        using var fixture = EndToEndFixture.Create();
+        fixture.ForgetFallbackPayment();
+        fixture.RecordFinalPayment(keyPath: null, keyIndex: null);
+        var bridge = fixture.Bridge with { EffectiveInvoiceValueSats = 40_000, FallbackValueSats = 40_000 };
+        Assert.Equal(0.0005m, fixture.FinalPayment!.Value);
+
+        fixture.SetFinalTransactionConfirmations(0);
+        fixture.Probe.Verdict = Enum.Parse<PayjoinTransactionLiveness>(verdict);
+        await fixture.Service.ReconcileWithFinalTransactionAsync(bridge, TestContext.Current.CancellationToken);
+
+        // Assert: whatever the node says, the recorded value is the pinned amount.
+        Assert.Equal(0.0004m, fixture.FinalPayment!.Value);
+        Assert.True(fixture.World.Materialize().GetPayments(true).Sum(p => p.Value) <= 0.0004m);
+    }
+
     private static PayjoinAccountingBridgeState CreateBridge(
         string? settlementScript,
         long? expectedFinalOutputIndex,
@@ -762,6 +878,20 @@ public class PayjoinAccountingPaymentServiceTests
             var payment = World.Materialize().GetPayments(false).Single(p => p.Id == FinalOutPoint.ToString());
             payment.Status = PaymentStatus.Unaccounted;
             World.Rows.Single(row => row.Id == payment.Id).SetBlob(payment);
+        }
+
+        // What the platform does when the fallback transaction reaches the mempool later.
+        public void RecordFallbackPaymentAsThePlatformWould()
+        {
+            var invoice = World.Materialize();
+            World.Rows.Add(new PaymentData
+            {
+                Id = FallbackOutPoint.ToString(),
+                Created = DateTimeOffset.UtcNow,
+                Status = PaymentStatus.Processing,
+                Amount = Money.Satoshis(AccountedValueSats).ToDecimal(MoneyUnit.BTC),
+                Currency = PayjoinConstants.BitcoinCode
+            }.Set(invoice, Handler, new BitcoinLikePaymentData { Outpoint = FallbackOutPoint, RBF = true, ConfirmationCount = 0 }));
         }
 
         public PaymentEntity? FinalPayment => World.Materialize().GetPayments(false).SingleOrDefault(p => p.Id == FinalOutPoint.ToString());
