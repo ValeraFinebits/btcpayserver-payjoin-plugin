@@ -3,7 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using BTCPayServer.Plugins.Payjoin.Models;
-using BTCPayServer.Services;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
 
@@ -11,7 +10,7 @@ namespace BTCPayServer.Plugins.Payjoin.Services;
 
 /// <summary>
 /// Resolves the maximum effective fee rate a receiver session is willing to reach. A per-store
-/// override wins; otherwise the platform's fee estimation drives the cap so it tracks the network
+/// override wins; otherwise the node's fee estimate drives the cap so it tracks the network
 /// instead of sitting at a fixed ceiling, bounding how far a sender's requested fee rate can pull
 /// the receiver's own contribution.
 /// </summary>
@@ -24,7 +23,7 @@ internal interface IPayjoinFeeRateProvider
 }
 
 internal sealed class PayjoinFeeRateProvider(
-    IFeeProviderFactory feeProviderFactory,
+    ExplorerClientProvider explorerClientProvider,
     BTCPayNetworkProvider networkProvider,
     ILogger<PayjoinFeeRateProvider> logger) : IPayjoinFeeRateProvider
 {
@@ -35,22 +34,24 @@ internal sealed class PayjoinFeeRateProvider(
 
     // A quiet mempool can estimate 1 sat/vB; refusing every sender above 3 sat/vB would fail
     // payjoins needlessly, so the estimate-driven cap never drops below this. It is also the cap
-    // when no estimate is available: the receiver pays this rate on its own input, so with an
-    // unknown market rate the limit stays at the floor. A sender who needs more than this gets no
-    // payjoin and its original still pays the invoice.
+    // when the node has no estimate: the receiver pays at most this rate on its own input. A
+    // sender who needs more than this gets no payjoin and its original still pays the invoice.
     internal const ulong MinimumMaxEffectiveFeeRateSatPerVb = 25;
 
     private const int EstimationBlockTarget = 1;
 
+    // Same limit BTCPay's own node fee lookup uses.
+    private static readonly TimeSpan EstimationTimeout = TimeSpan.FromSeconds(10);
+
     private static readonly Action<ILogger, string, Exception?> LogEstimationUnavailable =
         LoggerMessage.Define<string>(LogLevel.Debug, new EventId(1, nameof(LogEstimationUnavailable)),
-            "Payjoin fee estimation unavailable for store {StoreId}; using the floor as the maximum fee rate.");
+            "Payjoin fee estimation unavailable for store {StoreId}; using the 25 sat/vB cap.");
 
-    private readonly IFeeProviderFactory _feeProviderFactory = feeProviderFactory;
+    private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
     private readonly ILogger<PayjoinFeeRateProvider> _logger = logger;
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Fee estimation failing for any reason must degrade to the minimum cap, not break session creation.")]
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Fee estimation failing for any reason must degrade to the 25 sat/vB cap, not break session creation.")]
     public async Task<ulong> GetMaxEffectiveFeeRateSatPerVbAsync(
         string storeId,
         long? storeOverrideSatPerVb,
@@ -59,17 +60,24 @@ internal sealed class PayjoinFeeRateProvider(
         decimal? estimatedSatPerVb = null;
         if (storeOverrideSatPerVb is null or <= 0)
         {
+            // The node is asked directly rather than through BTCPay's fee provider, which ends in a
+            // fixed 100 sat/vB when no source has an estimate. That value is not a market rate,
+            // and tripled it would set a 300 sat/vB cap. No estimate from the node means the
+            // 25 sat/vB cap.
             try
             {
                 var network = _networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
-                if (network is not null)
+                var client = network is null ? null : _explorerClientProvider.GetExplorerClient(network);
+                if (client is not null)
                 {
-                    var feeProvider = _feeProviderFactory.CreateFeeProvider(network);
-                    var feeRate = await feeProvider.GetFeeRateAsync(EstimationBlockTarget).ConfigureAwait(false);
-                    estimatedSatPerVb = feeRate.SatoshiPerByte;
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    timeout.CancelAfter(EstimationTimeout);
+                    var estimate = await client.RPCClient.TryEstimateSmartFeeAsync(EstimationBlockTarget, cancellationToken: timeout.Token).ConfigureAwait(false);
+                    estimatedSatPerVb = estimate?.FeeRate?.SatoshiPerByte;
+                    if (estimatedSatPerVb is null) LogEstimationUnavailable(_logger, storeId, null);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 LogEstimationUnavailable(_logger, storeId, ex);
             }

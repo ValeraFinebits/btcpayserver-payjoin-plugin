@@ -11,7 +11,7 @@ public class PayjoinFeeRateProviderTests
     public async Task GetMaxEffectiveFeeRateUsesTheProvidedStoreSettingsSnapshot()
     {
         var provider = new PayjoinFeeRateProvider(
-            feeProviderFactory: null!,
+            explorerClientProvider: null!,
             networkProvider: null!,
             NullLogger<PayjoinFeeRateProvider>.Instance);
 
