@@ -6,10 +6,12 @@ namespace BTCPayServer.Plugins.Payjoin.Models;
 
 public class PayjoinStoreSettings
 {
+    // A relay and a directory run by the same operator could link the merchant's IP address to
+    // its mailbox, so every default directory sits on a different domain from every default relay.
     private static readonly Uri[] DefaultDirectoryUrlValues =
     [
-        new("https://payjo.in/"),
-        new("https://lets.payjo.in/")
+        new("https://pj.pow.plan-b.foundation/"),
+        new("https://payjoin.lab.vinteum.org/")
     ];
 
     private static readonly Uri[] DefaultOhttpRelayUrlValues =

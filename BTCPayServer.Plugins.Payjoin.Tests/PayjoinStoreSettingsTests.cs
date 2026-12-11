@@ -20,8 +20,8 @@ public class PayjoinStoreSettingsTests
         Assert.True(settings.PayjoinV2Enabled);
         Assert.Equal(
             [
-                new Uri("https://payjo.in/"),
-                new Uri("https://lets.payjo.in/")
+                new Uri("https://pj.pow.plan-b.foundation/"),
+                new Uri("https://payjoin.lab.vinteum.org/")
             ],
             PayjoinStoreSettings.DefaultDirectoryUrls);
         Assert.Equal(PayjoinStoreSettings.DefaultDirectoryUrls, settings.GetEffectiveDirectoryUrls());
@@ -34,6 +34,19 @@ public class PayjoinStoreSettingsTests
             PayjoinStoreSettings.DefaultOhttpRelayUrls);
         Assert.Equal(PayjoinStoreSettings.DefaultOhttpRelayUrls, settings.GetEffectiveOhttpRelayUrls());
         Assert.Null(settings.ColdWalletDerivationScheme);
+    }
+
+    [Fact]
+    public void DefaultDirectoriesAndRelaysAreOnDifferentDomains()
+    {
+        // The last two host labels stand in for the registrable domain; that holds for every
+        // default host, none of which sits under a multi-label public suffix.
+        static string Domain(Uri url) => string.Join('.', url.Host.Split('.').TakeLast(2));
+
+        var relayDomains = PayjoinStoreSettings.DefaultOhttpRelayUrls.Select(Domain).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        Assert.All(PayjoinStoreSettings.DefaultDirectoryUrls, directoryUrl =>
+            Assert.DoesNotContain(Domain(directoryUrl), relayDomains));
     }
 
     [Fact]
