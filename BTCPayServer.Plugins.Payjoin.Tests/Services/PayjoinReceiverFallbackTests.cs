@@ -124,6 +124,54 @@ public partial class PayjoinReceiverRelayFlowTests
     }
 
     [Fact]
+    public async Task OriginalForAnInvoiceThatHoldsAnotherPaymentGetsNoProposalAndIsNotBroadcast()
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync();
+        var requests = fixture.Transport.Responses.Count;
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) => Task.FromResult(true);
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.HasReplyableError>(fixture);
+        var check = Assert.Single(fixture.Fallback.PaymentChecks);
+        Assert.Equal("invoice", check.InvoiceId);
+        Assert.Equal(1, fixture.Fallback.Log.Events.Count(id => id == 4));
+
+        // The sender is told, and with no accepted Original there is nothing left to broadcast.
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.Closed>(fixture);
+        Assert.True(fixture.Transport.Responses.Count > requests);
+        Assert.Empty(fixture.Fallback.Calls);
+        Assert.Equal(0, fixture.Outputs.Calls);
+        Assert.Equal(0, fixture.Inputs.Calls);
+        Assert.Equal(0, fixture.ProposalSigner.Calls);
+    }
+
+    [Fact]
+    public async Task FailedInvoicePaymentLookupPreparesNoProposalUntilItSucceeds()
+    {
+        using var fixture = new ReceiverFixture();
+        await fixture.PostOriginalAsync();
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) =>
+            Task.FromException<bool>(new HttpRequestException("Injected invoice lookup failure."));
+
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        AssertReceiverState<ReceiveSession.UncheckedOriginalPayload>(fixture);
+        Assert.Equal(0, fixture.Outputs.Calls);
+        Assert.Equal(0, fixture.ProposalSigner.Calls);
+
+        fixture.Fallback.InvoicePaidOtherwiseAsync = (_, _, _) => Task.FromResult(false);
+        await fixture.Processor.ProcessTickAsync(CancellationToken.None);
+
+        Assert.Equal(1, fixture.Outputs.Calls);
+        Assert.Equal(2, fixture.Fallback.PaymentChecks.Count);
+        Assert.Equal(0, fixture.Fallback.Log.Events.Count(id => id == 4));
+    }
+
+    [Fact]
     public async Task FailedInvoicePaymentLookupRetriesBeforeBroadcasting()
     {
         using var fixture = new ReceiverFixture();
@@ -599,6 +647,10 @@ public partial class PayjoinReceiverRelayFlowTests
         await fixture.Processor.ProcessTickAsync(CancellationToken.None).ConfigureAwait(true);
         AssertReceiverState<ReceiveSession.MaybeInputsOwned>(fixture);
         fixture.Wallet.Status = PayjoinOwnershipLookupStatus.Exhausted;
+
+        // Accepting the Original made the same lookup once; the tests count the fallback's own.
+        Assert.Single(fixture.Fallback.PaymentChecks);
+        fixture.Fallback.PaymentChecks.Clear();
     }
 
     private static byte[] OriginalFallback(ReceiverFixture fixture)

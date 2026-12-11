@@ -29,6 +29,9 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
     private static readonly Action<ILogger, string, Exception?> LogFallbackSkippedInvoicePaid =
         LoggerMessage.Define<string>(LogLevel.Information, new EventId(3, nameof(LogFallbackSkippedInvoicePaid)),
             "Original fallback not broadcast for {InvoiceId}: the invoice already has another payment or no longer exists; closing negotiation.");
+    private static readonly Action<ILogger, string, Exception?> LogProposalDeclinedInvoicePaid =
+        LoggerMessage.Define<string>(LogLevel.Information, new EventId(4, nameof(LogProposalDeclinedInvoicePaid)),
+            "Payjoin proposal not prepared for {InvoiceId}: the invoice already has another payment or no longer exists.");
     private readonly PayjoinReceiverSessionStore _sessionStore;
     private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender;
     private readonly IPayjoinWalletOwnershipService _walletOwnershipService;
@@ -342,6 +345,15 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
         var validation = await _originalValidator.ValidateAsync(original, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (validation.Verdict is OriginalTransactionVerdict.Unavailable or OriginalTransactionVerdict.AlreadyKnown) return;
+
+        // The invoice stays New after a partial payment, so the close request does not cover it,
+        // while the session still asks for the amount pinned when its URI was issued. A proposal
+        // would then have the customer pay that amount on top of what the invoice already holds.
+        // The Original is declined like one that cannot be broadcast; the fallback step makes the
+        // same lookup and does not broadcast it either. A failed lookup throws and the tick retries.
+        var paidOtherwise = _isInvoicePaidOtherwiseAsync is not null &&
+            await _isInvoicePaidOtherwiseAsync(context.InvoiceId, original, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         var refreshed = await PayjoinReceiverSessionGuard.RefreshAfterExternalCheckAsync(
             _sessionGuard, _sessionStore, context, cancellationToken).ConfigureAwait(false);
         if (refreshed is null) return;
@@ -352,7 +364,8 @@ internal sealed class PayjoinReceiverStateProcessor : IPayjoinReceiverStateProce
                 context.RemoveCloseRequestedSession(context.Session);
             return;
         }
-        using var transition = proposal.ApplyBroadcastSuitability(null, validation.Verdict == OriginalTransactionVerdict.Accepted);
+        if (paidOtherwise) LogProposalDeclinedInvoicePaid(_logger, context.InvoiceId, null);
+        using var transition = proposal.ApplyBroadcastSuitability(null, validation.Verdict == OriginalTransactionVerdict.Accepted && !paidOtherwise);
         using var maybeInputsOwned = transition.Save(context.Persister);
         // A payload received in this tick is not in the replayed history yet.
         context.OriginalTransaction ??= ExtractTransactionFacts(original);
