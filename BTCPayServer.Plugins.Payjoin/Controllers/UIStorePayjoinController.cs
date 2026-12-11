@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
@@ -142,6 +143,41 @@ public class UIStorePayjoinController : Controller
 
         await _settingsRepository.SetAsync(storeId, settings).ConfigureAwait(false);
         TempData[WellKnownTempData.SuccessMessage] = "Async Payjoin settings saved.";
+        return RedirectToAction(nameof(Settings), new { storeId });
+    }
+
+    // Works from the saved settings, not from the posted form, so pressing the button changes the
+    // directories and nothing else, whatever the form held at that moment.
+    [HttpPost("replace-retired-directories")]
+    [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie, Policy = Policies.CanModifyStoreSettings)]
+    public async Task<IActionResult> ReplaceRetiredDirectories(string storeId)
+    {
+        var store = HttpContext.GetStoreData();
+        if (store is null)
+        {
+            return NotFound();
+        }
+
+        var settings = await _settingsRepository.GetAsync(storeId).ConfigureAwait(false);
+        if (settings is not null && settings.UsesRetiredDirectory())
+        {
+            var directoryUrls = settings.GetDirectoryUrlsWithRetiredReplaced();
+            if (directoryUrls.Count == 0)
+            {
+                // Saving an empty list would turn payjoin off for the store, so leave it as it is.
+                TempData[WellKnownTempData.ErrorMessage] =
+                    "Directory URLs not switched: every default directory shares a domain with one of this store's OHTTP relays. Add a directory run by another operator under Directory URLs.";
+                return RedirectToAction(nameof(Settings), new { storeId });
+            }
+
+            settings.DirectoryUrls = directoryUrls;
+            await _settingsRepository.SetAsync(storeId, settings).ConfigureAwait(false);
+            TempData[WellKnownTempData.SuccessMessage] =
+                PayjoinStoreSettings.DefaultDirectoryUrls.All(directoryUrls.Contains)
+                    ? "Directory URLs switched to the current defaults."
+                    : "Directory URLs switched. Default directories on the same domain as one of this store's OHTTP relays were left out.";
+        }
+
         return RedirectToAction(nameof(Settings), new { storeId });
     }
 }
