@@ -1,11 +1,14 @@
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Data;
+using BTCPayServer.Logging;
 using BTCPayServer.Plugins.Payjoin.Controllers;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Plugins.Payjoin.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using NBitcoin;
+using NBXplorer;
 using NSubstitute;
 using Xunit;
 
@@ -161,6 +164,53 @@ public class UIStorePayjoinControllerTests
             Arg.Is<PayjoinStoreSettings>(saved =>
                 saved.DirectoryUrls!.SequenceEqual(expectedDirectoryUrls) &&
                 saved.OhttpRelayUrls!.SequenceEqual(expectedRelayUrls)));
+    }
+
+    [Theory]
+    [InlineData("not-a-derivation-scheme", true)]
+    [InlineData(null, false)]
+    [InlineData("readable", false)]
+    public async Task SettingsWarnsWhenTheSavedColdWalletCannotBeRead(string? coldWallet, bool expectedWarning)
+    {
+        var networkProvider = CreateNetworkProvider();
+        var network = networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode)!;
+        if (coldWallet == "readable")
+        {
+            coldWallet = new ExtKey().Neuter().GetWif(network.NBitcoinNetwork).ToString();
+        }
+
+        var settingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
+        settingsRepository.GetAsync("store-1").Returns(new PayjoinStoreSettings { ColdWalletDerivationScheme = coldWallet });
+        using var controller = new UIStorePayjoinController(settingsRepository, networkProvider, null!)
+        {
+            TempData = Substitute.For<ITempDataDictionary>()
+        };
+        InitializeController(controller);
+
+        var result = await controller.Settings("store-1");
+
+        var view = Assert.IsType<ViewResult>(result);
+        var model = Assert.IsType<PayjoinStoreSettingsViewModel>(view.Model);
+        Assert.Equal(expectedWarning, model.ColdWalletSettingUnreadable);
+    }
+
+    private static BTCPayNetworkProvider CreateNetworkProvider()
+    {
+        var nbxplorerNetworkProvider = new NBXplorerNetworkProvider(ChainName.Regtest);
+        var network = new BTCPayNetwork
+        {
+            CryptoCode = PayjoinConstants.BitcoinCode,
+            DisplayName = "Bitcoin",
+            NBXplorerNetwork = nbxplorerNetworkProvider.GetFromCryptoCode(PayjoinConstants.BitcoinCode),
+            CryptoImagePath = "imlegacy/bitcoin.svg",
+            LightningImagePath = "imlegacy/bitcoin-lightning.svg",
+            DefaultSettings = new BTCPayDefaultSettings(),
+            CoinType = new KeyPath("1'"),
+            SupportRBF = true,
+            VaultSupported = true
+        }.SetDefaultElectrumMapping(ChainName.Regtest);
+
+        return new BTCPayNetworkProvider([network], nbxplorerNetworkProvider, new Logs());
     }
 
     private static void InitializeController(UIStorePayjoinController controller)

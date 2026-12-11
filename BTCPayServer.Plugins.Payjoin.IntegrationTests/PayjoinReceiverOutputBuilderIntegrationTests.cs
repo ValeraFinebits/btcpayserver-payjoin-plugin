@@ -96,7 +96,7 @@ public class PayjoinReceiverOutputBuilderIntegrationTests(ITestOutputHelper help
 
     [Fact]
     [Trait("Integration", "Integration")]
-    public async Task ColdWalletSettingThatCannotBeReadGetsNoSettlementOutputs()
+    public async Task ColdWalletSettingThatCannotBeReadSettlesToTheHotWallet()
     {
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
         using var tester = CreateServerTester(newDb: true);
@@ -119,9 +119,14 @@ public class PayjoinReceiverOutputBuilderIntegrationTests(ITestOutputHelper help
             pinnedSettlementAmountSats: SettlementAmountSats,
             cancellationToken: cts.Token).ConfigureAwait(true);
 
-        // The store's hot wallet could have supplied an address here. It must not be used.
-        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.InvalidDestination, buildResult.Status);
-        Assert.Null(buildResult.Outputs);
+        // The settlement goes where the original transaction would pay: the store's hot wallet.
+        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.Ready, buildResult.Status);
+        var result = Assert.IsType<PayjoinReceiverOutputBuilder.OutputReplacement>(buildResult.Outputs);
+        await AssertNbxplorerReturnedMatchingPathAsync(
+            tester,
+            context.Merchant.DerivationScheme,
+            result,
+            cts.Token).ConfigureAwait(true);
     }
 
     [Theory]

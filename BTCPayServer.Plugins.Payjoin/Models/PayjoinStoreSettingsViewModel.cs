@@ -13,6 +13,11 @@ public class PayjoinStoreSettingsViewModel : PayjoinStoreSettingsInput
     [ValidateNever]
     public LayoutModel LayoutModel { get; set; } = default!;
 
+    // The saved cold wallet setting no longer parses, so payjoins settle to the hot wallet.
+    [BindNever]
+    [ValidateNever]
+    public bool ColdWalletSettingUnreadable { get; set; }
+
     public static PayjoinStoreSettingsViewModel FromSettings(string storeId, PayjoinStoreSettings settings, LayoutModel layoutModel)
     {
         ArgumentNullException.ThrowIfNull(settings);

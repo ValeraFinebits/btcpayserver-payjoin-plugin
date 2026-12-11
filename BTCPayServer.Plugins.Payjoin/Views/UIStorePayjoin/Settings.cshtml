@@ -87,6 +87,10 @@
                 <input asp-for="ColdWalletDerivationScheme" class="form-control" id="PayjoinColdWallet" placeholder="xpub... or output descriptor"
                        aria-invalid="@(coldWalletErrors.Count > 0 ? "true" : null)"
                        aria-describedby="@DescribedBy("PayjoinColdWallet", coldWalletErrors.Count > 0)" />
+                @if (Model.ColdWalletSettingUnreadable)
+                {
+                    <div id="PayjoinColdWallet-warning" class="alert alert-warning mt-2" role="alert" text-translate="true">The saved cold wallet cannot be read, so payjoins settle to the hot wallet. Save a valid cold wallet to use it again.</div>
+                }
                 @if (coldWalletErrors.Count > 0)
                 {
                     <div id="PayjoinColdWallet-error" class="text-danger">

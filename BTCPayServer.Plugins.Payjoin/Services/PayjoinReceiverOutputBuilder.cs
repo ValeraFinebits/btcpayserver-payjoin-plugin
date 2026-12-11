@@ -25,16 +25,11 @@ internal sealed class PayjoinReceiverOutputBuilder(
 {
     private static readonly Action<ILogger, string, Exception?> LogColdWalletUnreadable =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, nameof(LogColdWalletUnreadable)),
-            "Payjoin skipped for store {StoreId}: the saved cold wallet setting cannot be read. Save the Async Payjoin settings again to correct it.");
+            "Payjoin for store {StoreId} uses the hot wallet: the saved cold wallet setting cannot be read. Save a valid cold wallet in the Async Payjoin settings to use it again.");
 
     private static readonly Action<ILogger, string, Exception?> LogColdWalletAddressUnusable =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, nameof(LogColdWalletAddressUnusable)),
-            "Payjoin skipped for store {StoreId}: the cold wallet returned an address that cannot receive this payment.");
-
-    private static readonly Action<ILogger, string, Exception?> LogColdWalletAddressUnavailable =
-        LoggerMessage.Define<string>(LogLevel.Debug, new EventId(3, nameof(LogColdWalletAddressUnavailable)),
-            "Payjoin for store {StoreId} is waiting for an address from the cold wallet.");
-
+            "Payjoin for store {StoreId} uses the hot wallet: the cold wallet gave no address that can receive this payment.");
 
     internal sealed record SettlementDestination(byte[] Script, KeyPath? KeyPath);
 
@@ -142,28 +137,24 @@ internal sealed class PayjoinReceiverOutputBuilder(
 
         var client = _explorerClientProvider.GetExplorerClient(network);
 
-        // A store that names a cold wallet gets its payjoin settlement there or gets no payjoin.
-        // The hot wallet below is the destination only for a store that names none.
+        // The cold wallet receives the settlement when it can. Otherwise the settlement goes to the
+        // hot wallet, where the sender's original transaction would pay anyway, and the reason is
+        // logged so the store owner can correct the setting.
         var storeSettings = await _storeSettingsRepository.GetAsync(storeId).ConfigureAwait(false);
         switch (ReadColdWalletSetting(storeSettings?.ColdWalletDerivationScheme, network, out var coldWalletDerivation))
         {
             case ColdWalletSetting.Unreadable:
                 LogColdWalletUnreadable(_logger, storeId, null);
-                return (null, OutputBuildStatus.InvalidDestination);
+                break;
             case ColdWalletSetting.Readable:
                 var coldChangeAddress = await client.GetUnusedAsync(coldWalletDerivation!, DerivationFeature.Change, 0, true, cancellationToken).ConfigureAwait(false);
-                var coldDestination = ResolveColdWalletDestination(coldChangeAddress?.ScriptPubKey?.ToBytes(), coldChangeAddress?.KeyPath, receiverScript);
-                switch (coldDestination.Status)
+                if (ResolveColdWalletDestination(coldChangeAddress?.ScriptPubKey?.ToBytes(), coldChangeAddress?.KeyPath, receiverScript) is { } coldDestination)
                 {
-                    case OutputBuildStatus.RetryableFailure:
-                        LogColdWalletAddressUnavailable(_logger, storeId, null);
-                        break;
-                    case OutputBuildStatus.InvalidDestination:
-                        LogColdWalletAddressUnusable(_logger, storeId, null);
-                        break;
+                    return (coldDestination, OutputBuildStatus.Ready);
                 }
 
-                return coldDestination;
+                LogColdWalletAddressUnusable(_logger, storeId, null);
+                break;
         }
 
         var store = await _storeRepository.FindStore(storeId).ConfigureAwait(false);
@@ -239,18 +230,13 @@ internal sealed class PayjoinReceiverOutputBuilder(
         }
     }
 
-    internal static (SettlementDestination? Destination, OutputBuildStatus Status) ResolveColdWalletDestination(byte[]? coldChangeScript, KeyPath? keyPath, byte[] receiverScript)
+    internal static SettlementDestination? ResolveColdWalletDestination(byte[]? coldChangeScript, KeyPath? keyPath, byte[] receiverScript)
     {
-        if (coldChangeScript is null)
+        if (coldChangeScript is not { Length: > 0 } || coldChangeScript.SequenceEqual(receiverScript))
         {
-            return (null, OutputBuildStatus.RetryableFailure);
+            return null;
         }
 
-        if (coldChangeScript.Length == 0 || coldChangeScript.SequenceEqual(receiverScript))
-        {
-            return (null, OutputBuildStatus.InvalidDestination);
-        }
-
-        return (new SettlementDestination(coldChangeScript, keyPath), OutputBuildStatus.Ready);
+        return new SettlementDestination(coldChangeScript, keyPath);
     }
 }

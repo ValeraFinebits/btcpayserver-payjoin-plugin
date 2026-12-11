@@ -66,7 +66,7 @@ public class PayjoinReceiverOutputBuilderTests
     }
 
     // A setting that no longer parses is still a cold wallet setting. Reading it as "none
-    // configured" would send the settlement to the hot wallet without the owner knowing.
+    // configured" would settle to the hot wallet with no log line or settings page warning.
     [Fact]
     public void ColdWalletSettingThatCannotBeReadIsNotTreatedAsMissing()
     {
@@ -82,32 +82,22 @@ public class PayjoinReceiverOutputBuilderTests
         var coldScript = new byte[] { 0xAA, 0xBB };
         var keyPath = new KeyPath("1/4");
 
-        var (destination, status) = PayjoinReceiverOutputBuilder.ResolveColdWalletDestination(coldScript, keyPath, [0x01, 0x02]);
+        var destination = PayjoinReceiverOutputBuilder.ResolveColdWalletDestination(coldScript, keyPath, [0x01, 0x02]);
 
-        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.Ready, status);
         Assert.NotNull(destination);
         Assert.Equal(coldScript, destination.Script);
         Assert.Equal(keyPath, destination.KeyPath);
     }
 
-    [Fact]
-    public void MissingColdWalletAddressIsRetriedInsteadOfReplaced()
-    {
-        var (destination, status) = PayjoinReceiverOutputBuilder.ResolveColdWalletDestination(null, null, [0x01, 0x02]);
-
-        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.RetryableFailure, status);
-        Assert.Null(destination);
-    }
-
     [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData("0102")]
-    public void ColdWalletAddressThatCannotReceiveThePaymentGivesNoDestination(string coldScriptHex)
+    public void ColdWalletAddressThatCannotReceiveThePaymentGivesNoColdDestination(string? coldScriptHex)
     {
-        var (destination, status) = PayjoinReceiverOutputBuilder.ResolveColdWalletDestination(
-            Convert.FromHexString(coldScriptHex), new KeyPath("1/4"), [0x01, 0x02]);
+        var destination = PayjoinReceiverOutputBuilder.ResolveColdWalletDestination(
+            coldScriptHex is null ? null : Convert.FromHexString(coldScriptHex), new KeyPath("1/4"), [0x01, 0x02]);
 
-        Assert.Equal(PayjoinReceiverOutputBuilder.OutputBuildStatus.InvalidDestination, status);
         Assert.Null(destination);
     }
 

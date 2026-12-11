@@ -53,6 +53,10 @@ public class UIStorePayjoinController : Controller
             storeId,
             settings,
             new LayoutModel("Payjoin", "Async Payjoin Settings").SetCategory(WellKnownCategories.Store));
+        var network = _networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
+        vm.ColdWalletSettingUnreadable = network is not null &&
+            PayjoinReceiverOutputBuilder.ReadColdWalletSetting(settings.ColdWalletDerivationScheme, network, out _) ==
+            PayjoinReceiverOutputBuilder.ColdWalletSetting.Unreadable;
         ViewData.SetLayoutModel(vm.LayoutModel);
         return View(vm);
     }
