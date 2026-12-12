@@ -35,16 +35,16 @@ internal sealed class PayjoinFeeRateProvider(
 
     // A quiet mempool can estimate 1 sat/vB; refusing every sender above 3 sat/vB would fail
     // payjoins needlessly, so the estimate-driven cap never drops below this. It is also the cap
-    // when no estimate is available: the receiver pays this rate on its own input, so with an
-    // unknown market rate the limit stays at the floor. A sender who needs more than this gets no
-    // payjoin and its original still pays the invoice.
+    // when no estimate is available: the receiver pays this rate on its own input, and without a
+    // known market rate the lowest cap the estimate path allows keeps that cost bounded while
+    // both paths follow the same rule.
     internal const ulong MinimumMaxEffectiveFeeRateSatPerVb = 25;
 
     private const int EstimationBlockTarget = 1;
 
     private static readonly Action<ILogger, string, Exception?> LogEstimationUnavailable =
         LoggerMessage.Define<string>(LogLevel.Debug, new EventId(1, nameof(LogEstimationUnavailable)),
-            "Payjoin fee estimation unavailable for store {StoreId}; using the floor as the maximum fee rate.");
+            "Payjoin fee estimation unavailable for store {StoreId}; using the minimum cap as the maximum fee rate.");
 
     private readonly IFeeProviderFactory _feeProviderFactory = feeProviderFactory;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
