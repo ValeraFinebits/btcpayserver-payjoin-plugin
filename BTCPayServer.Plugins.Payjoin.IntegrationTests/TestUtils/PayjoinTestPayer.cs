@@ -37,6 +37,16 @@ internal sealed class PayjoinTestPayer
     public Func<Transaction, CancellationToken, Task>? BeforeBroadcastAsync { get; set; }
     public Func<PSBT, CancellationToken, Task>? BeforeOriginalPostAsync { get; set; }
 
+    /// <summary>
+    /// Funds the original from a wallet BTCPay does not track instead of the payer store. Given the
+    /// payment address and amount, returns the unsigned original PSBT. Set together with
+    /// <see cref="SignWithUntrackedWalletAsync"/>.
+    /// </summary>
+    public Func<BitcoinAddress, Money, CancellationToken, Task<PSBT>>? FundFromUntrackedWalletAsync { get; set; }
+
+    /// <summary>Signs the sender's inputs when <see cref="FundFromUntrackedWalletAsync"/> funds the original.</summary>
+    public Func<PSBT, CancellationToken, Task<PSBT>>? SignWithUntrackedWalletAsync { get; set; }
+
     public PayjoinTestPayer(
         ServerTester tester,
         TestAccount payer,
@@ -104,7 +114,7 @@ internal sealed class PayjoinTestPayer
         // BIP 78 requires the original PSBT to be a fully signed, broadcastable transaction: it is
         // the fallback the receiver can put on-chain if the payjoin never completes. Sign it before
         // it is handed to the payjoin sender.
-        var signedOriginal = await _payer.Sign(senderPsbtResult.Psbt).ConfigureAwait(false);
+        var signedOriginal = await SignAsync(senderPsbtResult.Psbt, cancellationToken).ConfigureAwait(false);
         if (!signedOriginal.TryFinalize(out _))
         {
             throw new InvalidOperationException($"Original PSBT could not be finalized for payer store '{_payer.StoreId}'.");
@@ -125,7 +135,7 @@ internal sealed class PayjoinTestPayer
 
     private async Task<PayjoinTestPaymentResult> FinalizeAndBroadcastAsync(CreateSenderPsbtResult senderPsbtResult, PSBT proposalPsbt, CancellationToken cancellationToken)
     {
-        var signedProposal = await _payer.Sign(proposalPsbt).ConfigureAwait(false);
+        var signedProposal = await SignAsync(proposalPsbt, cancellationToken).ConfigureAwait(false);
 
         if (!signedProposal.TryFinalize(out _))
         {
@@ -148,6 +158,11 @@ internal sealed class PayjoinTestPayer
             senderPsbtResult.Psbt.GetGlobalTransaction(),
             proposalPsbt.GetGlobalTransaction(),
             senderPsbtResult.AmountToSend);
+    }
+
+    private Task<PSBT> SignAsync(PSBT psbt, CancellationToken cancellationToken)
+    {
+        return SignWithUntrackedWalletAsync is { } sign ? sign(psbt, cancellationToken) : _payer.Sign(psbt);
     }
 
     private async Task BroadcastTransactionAsync(Transaction transaction, CancellationToken cancellationToken)
@@ -178,6 +193,13 @@ internal sealed class PayjoinTestPayer
         catch (PjNotSupported ex)
         {
             throw new InvalidOperationException($"Payjoin not available in URI '{paymentUrl}': {ex.Message}", ex);
+        }
+
+        if (FundFromUntrackedWalletAsync is { } fund)
+        {
+            var amount = Money.Coins(paymentAmount);
+            var original = await fund(BitcoinAddress.Create(paymentAddress, _network.NBitcoinNetwork), amount, cancellationToken).ConfigureAwait(false);
+            return new CreateSenderPsbtResult(original, amount);
         }
 
         var wallet = _walletProvider.GetWallet(_network)

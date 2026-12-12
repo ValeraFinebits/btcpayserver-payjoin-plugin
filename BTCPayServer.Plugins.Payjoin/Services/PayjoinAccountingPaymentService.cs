@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -44,6 +45,8 @@ internal sealed class PayjoinAccountingPaymentService(
     BTCPayNetworkProvider networkProvider,
     IPayjoinWalletTransactionReader transactionReader,
     IPayjoinTransactionLabeler transactionLabeler,
+    IPayjoinTransactionLivenessProbe livenessProbe,
+    IPayjoinInvoiceEventPublisher invoiceEventPublisher,
     ILogger<PayjoinAccountingPaymentService> logger) : IPayjoinAccountingPaymentService
 {
     private static readonly Action<ILogger, string, string, Exception?> LogPayjoinAccountingFinalTransactionUnavailable =
@@ -55,6 +58,9 @@ internal sealed class PayjoinAccountingPaymentService(
     private static readonly Action<ILogger, string, Exception?> LogPayjoinAccountingFinalPaymentUnavailable =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(14, nameof(LogPayjoinAccountingFinalPaymentUnavailable)),
             "Payjoin accounting could not record a payment for the final transaction of {InvoiceId}");
+    private static readonly Action<ILogger, string, string, Exception?> LogPayjoinAccountingFinalTransactionReplaced =
+        LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(15, nameof(LogPayjoinAccountingFinalTransactionReplaced)),
+            "Payjoin accounting final transaction {TransactionId} for {InvoiceId} was replaced or dropped by the node and is not credited");
     private readonly IPayjoinInvoiceLookup _invoiceLookup = invoiceLookup;
     private readonly IPayjoinStalePaidOverCorrectionService _stalePaidOverCorrectionService = stalePaidOverCorrectionService;
     private readonly IPayjoinPlatformPaymentRecorder _paymentRecorder = paymentRecorder;
@@ -63,7 +69,16 @@ internal sealed class PayjoinAccountingPaymentService(
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
     private readonly IPayjoinWalletTransactionReader _transactionReader = transactionReader;
     private readonly IPayjoinTransactionLabeler _transactionLabeler = transactionLabeler;
+    private readonly IPayjoinTransactionLivenessProbe _livenessProbe = livenessProbe;
+    private readonly IPayjoinInvoiceEventPublisher _invoiceEventPublisher = invoiceEventPublisher;
     private readonly ILogger<PayjoinAccountingPaymentService> _logger = logger;
+
+    // A final transaction that was refused before it was ever credited has no payment to mark, and
+    // reconciliation sees it again on every tick, so what was already written to the invoice is
+    // remembered here. The memory lasts as long as the process: after a restart the invoice can
+    // get the same line once more.
+    private const int MaxRememberedUncreditedTransactions = 1024;
+    private readonly ConcurrentDictionary<(string InvoiceId, string TransactionId), bool> _announcedUncreditedTransactions = new();
 
     public async Task<PaymentEntity?> ReconcileWithFinalTransactionAsync(PayjoinAccountingBridgeState bridge, CancellationToken cancellationToken)
     {
@@ -129,6 +144,31 @@ internal sealed class PayjoinAccountingPaymentService(
             return null;
         }
 
+        // When the settlement output pays the invoice address, the platform's own listener records
+        // the payment at the whole output value, which includes the receiver's contributed coin.
+        // Bring it down to the pinned amount before anything else, so the larger value never
+        // stands while the node gives no verdict.
+        var accountedValue = Money.Satoshis(accountedValueSats).ToDecimal(MoneyUnit.BTC);
+        if (finalPayment is not null && finalPayment.Value != accountedValue)
+        {
+            finalPayment.Value = accountedValue;
+            await _paymentRecorder.UpdatePaymentsAsync([finalPayment]).ConfigureAwait(false);
+            await _stalePaidOverCorrectionService.ClearStalePaidOverAsync(bridge.InvoiceId).ConfigureAwait(false);
+            _eventAggregator.Publish(new InvoiceNeedUpdateEvent(accountingContext.Invoice.Id));
+        }
+
+        // Zero confirmations says only that the wallet index once saw the transaction, not that it
+        // can still confirm. A transaction that was replaced keeps reporting zero
+        // confirmations, so the confirmation count alone must never credit or re-credit a payment.
+        switch (await GetFinalTransactionLivenessAsync(accountingContext, finalTx, finalPayment, trackedPayment, cancellationToken).ConfigureAwait(false))
+        {
+            case PayjoinTransactionLiveness.Dead:
+                return await RetireReplacedFinalPaymentAsync(accountingContext, bridge, finalPayment).ConfigureAwait(false);
+            case PayjoinTransactionLiveness.Unknown:
+                // No verdict from the node: change nothing and ask again on the next tick.
+                return finalPayment;
+        }
+
         var keyPath = GetRecordedKeyPath(accountingContext, finalPayment) ?? GetPersistedKeyPath(bridge);
 
         var finalPaymentIsNew = false;
@@ -190,6 +230,65 @@ internal sealed class PayjoinAccountingPaymentService(
 
         await _paymentRecorder.UpdatePaymentsAsync(updatedPayments).ConfigureAwait(false);
         await _stalePaidOverCorrectionService.ClearStalePaidOverAsync(bridge.InvoiceId).ConfigureAwait(false);
+        _eventAggregator.Publish(new InvoiceNeedUpdateEvent(accountingContext.Invoice.Id));
+        return finalPayment;
+    }
+
+    private async Task<PayjoinTransactionLiveness> GetFinalTransactionLivenessAsync(AccountingContext accountingContext, NBXplorer.Models.TransactionResult finalTx, PaymentEntity? finalPayment, PaymentEntity? trackedPayment, CancellationToken cancellationToken)
+    {
+        if (finalTx.Confirmations >= 1)
+        {
+            return PayjoinTransactionLiveness.Live;
+        }
+
+        if (finalTx.Confirmations < 0 || finalTx.ReplacedBy is not null)
+        {
+            return PayjoinTransactionLiveness.Dead;
+        }
+
+        // The wallet index reports a replacement only when the conflict spends a coin of a tracked
+        // wallet. A replacement that only spends the sender's coins is invisible to it, so the node is
+        // asked directly. A payment that is currently not counted is revived only on a fresh answer.
+        // The fallback and the final transaction spend the same coins, so when both payments count
+        // at once one of them is already gone, and a remembered answer cannot tell which.
+        var bothPaymentsCount = finalPayment is { Accounted: true } &&
+                                trackedPayment is { Accounted: true } &&
+                                trackedPayment.Id != finalPayment.Id;
+        var requireFreshLiveVerdict = finalPayment is { Status: PaymentStatus.Unaccounted } || bothPaymentsCount;
+        return await _livenessProbe.ProbeAsync(accountingContext.Network, finalTx.Transaction, requireFreshLiveVerdict, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PaymentEntity?> RetireReplacedFinalPaymentAsync(AccountingContext accountingContext, PayjoinAccountingBridgeState bridge, PaymentEntity? finalPayment)
+    {
+        // The bridge stays pending either way: if the transaction becomes valid again (for example
+        // after a reorg) a later tick credits it, and otherwise the bridge expires into the
+        // attention list like any other payjoin that never settled.
+        if (finalPayment is null)
+        {
+            if (_announcedUncreditedTransactions.Count >= MaxRememberedUncreditedTransactions)
+            {
+                _announcedUncreditedTransactions.Clear();
+            }
+
+            if (_announcedUncreditedTransactions.TryAdd((bridge.InvoiceId, bridge.ExpectedFinalTransactionId!), true))
+            {
+                LogPayjoinAccountingFinalTransactionReplaced(_logger, bridge.ExpectedFinalTransactionId!, bridge.InvoiceId, null);
+                _invoiceEventPublisher.Publish(PayjoinInvoiceEventKind.SettlementTransactionReplaced, bridge.InvoiceId, bridge.ExpectedFinalTransactionId);
+            }
+
+            return null;
+        }
+
+        if (finalPayment.Status == PaymentStatus.Unaccounted)
+        {
+            return finalPayment;
+        }
+
+        finalPayment.Status = PaymentStatus.Unaccounted;
+        await _paymentRecorder.UpdatePaymentsAsync([finalPayment]).ConfigureAwait(false);
+        await _stalePaidOverCorrectionService.ClearStalePaidOverAsync(bridge.InvoiceId).ConfigureAwait(false);
+        LogPayjoinAccountingFinalTransactionReplaced(_logger, bridge.ExpectedFinalTransactionId!, bridge.InvoiceId, null);
+        _invoiceEventPublisher.Publish(PayjoinInvoiceEventKind.SettlementTransactionReplaced, bridge.InvoiceId, bridge.ExpectedFinalTransactionId);
         _eventAggregator.Publish(new InvoiceNeedUpdateEvent(accountingContext.Invoice.Id));
         return finalPayment;
     }
