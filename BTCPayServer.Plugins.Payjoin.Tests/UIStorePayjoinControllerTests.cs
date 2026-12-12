@@ -1,3 +1,4 @@
+using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Data;
 using BTCPayServer.Plugins.Payjoin.Controllers;
@@ -161,6 +162,104 @@ public class UIStorePayjoinControllerTests
             Arg.Is<PayjoinStoreSettings>(saved =>
                 saved.DirectoryUrls!.SequenceEqual(expectedDirectoryUrls) &&
                 saved.OhttpRelayUrls!.SequenceEqual(expectedRelayUrls)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SettingsWarnsOnlyWhenTheSavedDirectoriesIncludeARetiredOne(bool savedARetiredDirectory)
+    {
+        var settingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
+        settingsRepository.GetAsync("store-1").Returns(savedARetiredDirectory
+            ? new PayjoinStoreSettings { DirectoryUrls = [new Uri("https://payjo.in/")] }
+            : new PayjoinStoreSettings());
+        using var controller = new UIStorePayjoinController(settingsRepository, null!, null!)
+        {
+            TempData = Substitute.For<ITempDataDictionary>()
+        };
+        InitializeController(controller);
+
+        var result = await controller.Settings("store-1");
+
+        var view = Assert.IsType<ViewResult>(result);
+        var model = Assert.IsType<PayjoinStoreSettingsViewModel>(view.Model);
+        Assert.Equal(savedARetiredDirectory, model.UsesRetiredDirectory);
+    }
+
+    [Fact]
+    public async Task ReplaceRetiredDirectoriesChangesTheDirectoriesAndNothingElse()
+    {
+        var relayUrls = new[] { new Uri("https://relay.example/") };
+        var settingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
+        settingsRepository.GetAsync("store-1").Returns(new PayjoinStoreSettings
+        {
+            PayjoinV2Enabled = false,
+            DirectoryUrls = [new Uri("https://payjo.in/"), new Uri("https://lets.payjo.in/")],
+            OhttpRelayUrls = relayUrls,
+            ColdWalletDerivationScheme = "cold-wallet",
+            MaxFeeRateSatPerVb = 40
+        });
+        using var controller = new UIStorePayjoinController(settingsRepository, null!, null!)
+        {
+            TempData = Substitute.For<ITempDataDictionary>()
+        };
+        InitializeController(controller);
+
+        var result = await controller.ReplaceRetiredDirectories("store-1");
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(UIStorePayjoinController.Settings), redirect.ActionName);
+        await settingsRepository.Received(1).SetAsync(
+            "store-1",
+            Arg.Is<PayjoinStoreSettings>(saved =>
+                saved.DirectoryUrls!.SequenceEqual(PayjoinStoreSettings.DefaultDirectoryUrls) &&
+                saved.OhttpRelayUrls!.SequenceEqual(relayUrls) &&
+                !saved.PayjoinV2Enabled &&
+                saved.ColdWalletDerivationScheme == "cold-wallet" &&
+                saved.MaxFeeRateSatPerVb == 40));
+    }
+
+    [Fact]
+    public async Task ReplaceRetiredDirectoriesSavesNothingWhenNoRetiredDirectoryIsSaved()
+    {
+        var settingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
+        settingsRepository.GetAsync("store-1").Returns(new PayjoinStoreSettings
+        {
+            DirectoryUrls = [new Uri("https://directory.example/")]
+        });
+        using var controller = new UIStorePayjoinController(settingsRepository, null!, null!)
+        {
+            TempData = Substitute.For<ITempDataDictionary>()
+        };
+        InitializeController(controller);
+
+        var result = await controller.ReplaceRetiredDirectories("store-1");
+
+        Assert.IsType<RedirectToActionResult>(result);
+        await settingsRepository.DidNotReceive().SetAsync(Arg.Any<string>(), Arg.Any<PayjoinStoreSettings>());
+    }
+
+    [Fact]
+    public async Task ReplaceRetiredDirectoriesSavesNothingWhenEveryDefaultSharesARelayDomain()
+    {
+        var settingsRepository = Substitute.For<IPayjoinStoreSettingsRepository>();
+        settingsRepository.GetAsync("store-1").Returns(new PayjoinStoreSettings
+        {
+            DirectoryUrls = [new Uri("https://payjo.in/")],
+            OhttpRelayUrls = [new Uri("https://ohttp.plan-b.foundation/"), new Uri("https://relay.vinteum.org/")]
+        });
+        var tempData = Substitute.For<ITempDataDictionary>();
+        using var controller = new UIStorePayjoinController(settingsRepository, null!, null!)
+        {
+            TempData = tempData
+        };
+        InitializeController(controller);
+
+        var result = await controller.ReplaceRetiredDirectories("store-1");
+
+        Assert.IsType<RedirectToActionResult>(result);
+        await settingsRepository.DidNotReceive().SetAsync(Arg.Any<string>(), Arg.Any<PayjoinStoreSettings>());
+        tempData.Received(1)[WellKnownTempData.ErrorMessage] = Arg.Any<object?>();
     }
 
     private static void InitializeController(UIStorePayjoinController controller)

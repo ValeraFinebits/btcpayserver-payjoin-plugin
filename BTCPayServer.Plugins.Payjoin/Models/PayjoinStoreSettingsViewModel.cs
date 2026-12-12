@@ -13,6 +13,14 @@ public class PayjoinStoreSettingsViewModel : PayjoinStoreSettingsInput
     [ValidateNever]
     public LayoutModel LayoutModel { get; set; } = default!;
 
+    /// <summary>
+    /// True when the saved settings still name a directory that is shutting down. Set from the
+    /// saved settings only, never from the posted form.
+    /// </summary>
+    [BindNever]
+    [ValidateNever]
+    public bool UsesRetiredDirectory { get; set; }
+
     public static PayjoinStoreSettingsViewModel FromSettings(string storeId, PayjoinStoreSettings settings, LayoutModel layoutModel)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -28,7 +36,8 @@ public class PayjoinStoreSettingsViewModel : PayjoinStoreSettingsInput
             OhttpRelayUrlsText = FormatOhttpRelayUrlsText(settings.GetEffectiveOhttpRelayUrls()),
             ColdWalletDerivationScheme = settings.ColdWalletDerivationScheme,
             MaxFeeRateSatPerVb = settings.MaxFeeRateSatPerVb,
-            LayoutModel = layoutModel
+            LayoutModel = layoutModel,
+            UsesRetiredDirectory = settings.UsesRetiredDirectory()
         };
     }
 }

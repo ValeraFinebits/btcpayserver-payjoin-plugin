@@ -31,6 +31,14 @@
 
     <partial name="_StatusMessage" />
 
+    @if (Model.UsesRetiredDirectory)
+    {
+        <div id="PayjoinRetiredDirectoriesWarning" class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-3" role="alert">
+            <span text-translate="true">This store still uses the payjo.in directories, which are shutting down. Once they stop, its invoices are offered without payjoin. Switching replaces them with the current default directories, leaves out any on the same domain as one of this store's relays, and keeps every other setting.</span>
+            <button id="PayjoinReplaceRetiredDirectories" type="submit" class="btn btn-warning text-nowrap" asp-action="ReplaceRetiredDirectories" asp-route-storeId="@Model.StoreId" formnovalidate text-translate="true">Switch directories</button>
+        </div>
+    }
+
     <div class="row">
         <div class="col-xxl-constrain col-xl-8">
             <div class="form-group">

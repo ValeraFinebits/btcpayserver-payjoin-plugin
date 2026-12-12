@@ -50,6 +50,95 @@ public class PayjoinStoreSettingsTests
     }
 
     [Fact]
+    public void DefaultDirectoriesAreNotRetired()
+    {
+        Assert.DoesNotContain(PayjoinStoreSettings.DefaultDirectoryUrls, PayjoinStoreSettings.IsRetiredDirectoryUrl);
+        Assert.False(new PayjoinStoreSettings().UsesRetiredDirectory());
+    }
+
+    [Theory]
+    [InlineData("https://payjo.in/", true)]
+    [InlineData("https://PAYJO.IN", true)]
+    [InlineData("https://lets.payjo.in/", true)]
+    [InlineData("https://payjo.in.example/", false)]
+    [InlineData("https://other.payjo.in/", false)]
+    [InlineData("https://example.com/payjo.in", false)]
+    public void RetiredDirectoriesAreRecognizedByHost(string directory, bool expected)
+    {
+        Assert.Equal(expected, PayjoinStoreSettings.IsRetiredDirectoryUrl(new Uri(directory)));
+    }
+
+    [Fact]
+    public void SavedRetiredDirectoriesStayUntilTheOwnerSwitches()
+    {
+        var blob = new StoreBlob
+        {
+            AdditionalData = new JObject
+            {
+                ["payjoin.settings"] = JToken.FromObject(new
+                {
+                    DirectoryUrls = new[] { "https://payjo.in/", "https://lets.payjo.in/" }
+                })
+            }
+        };
+
+        var settings = PayjoinStoreSettingsRepository.ReadSettings(blob);
+
+        Assert.NotNull(settings);
+        Assert.Equal([new Uri("https://payjo.in/"), new Uri("https://lets.payjo.in/")], settings.GetEffectiveDirectoryUrls());
+        Assert.True(settings.UsesRetiredDirectory());
+    }
+
+    [Fact]
+    public void ReplacingRetiredDirectoriesKeepsTheOwnersOwnDirectoriesFirst()
+    {
+        var ownDirectory = new Uri("https://directory.example/");
+        var settings = new PayjoinStoreSettings
+        {
+            DirectoryUrls =
+            [
+                new Uri("https://payjo.in/"),
+                ownDirectory,
+                PayjoinStoreSettings.DefaultDirectoryUrls[1],
+                new Uri("https://lets.payjo.in/")
+            ]
+        };
+
+        var replaced = settings.GetDirectoryUrlsWithRetiredReplaced();
+
+        Assert.Equal(
+            [ownDirectory, PayjoinStoreSettings.DefaultDirectoryUrls[1], PayjoinStoreSettings.DefaultDirectoryUrls[0]],
+            replaced);
+    }
+
+    [Fact]
+    public void ReplacingRetiredDirectoriesLeavesOutDefaultsOnARelayDomain()
+    {
+        var ownDirectory = new Uri("https://directory.example/");
+        var settings = new PayjoinStoreSettings
+        {
+            DirectoryUrls = [new Uri("https://payjo.in/"), ownDirectory],
+            OhttpRelayUrls = [new Uri("https://relay.Plan-B.foundation/"), new Uri("https://relay.example.co.uk/")]
+        };
+
+        var replaced = settings.GetDirectoryUrlsWithRetiredReplaced();
+
+        Assert.Equal([ownDirectory, new Uri("https://payjoin.lab.vinteum.org/")], replaced);
+    }
+
+    [Fact]
+    public void ReplacingRetiredDirectoriesLeavesNothingWhenEveryDefaultIsOnARelayDomain()
+    {
+        var settings = new PayjoinStoreSettings
+        {
+            DirectoryUrls = [new Uri("https://payjo.in/"), new Uri("https://lets.payjo.in/")],
+            OhttpRelayUrls = [new Uri("https://ohttp.plan-b.foundation/"), new Uri("https://relay.vinteum.org/")]
+        };
+
+        Assert.Empty(settings.GetDirectoryUrlsWithRetiredReplaced());
+    }
+
+    [Fact]
     public void SettingsPreserveAssignedValues()
     {
         var directoryUrls = new[]

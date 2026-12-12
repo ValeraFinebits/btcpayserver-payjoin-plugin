@@ -14,6 +14,15 @@ public class PayjoinStoreSettings
         new("https://payjoin.lab.vinteum.org/")
     ];
 
+    // Directories that earlier versions shipped as defaults and that are shutting down. A store
+    // that saved its settings keeps them until its owner switches; saved settings are never
+    // rewritten without the owner asking.
+    private static readonly string[] RetiredDirectoryHosts =
+    [
+        "payjo.in",
+        "lets.payjo.in"
+    ];
+
     private static readonly Uri[] DefaultOhttpRelayUrlValues =
     [
         new("https://pj.benalleng.com"),
@@ -60,6 +69,42 @@ public class PayjoinStoreSettings
     {
         var relayUrls = NormalizeUrls(OhttpRelayUrls);
         return relayUrls.Count > 0 ? relayUrls : [];
+    }
+
+    public static bool IsRetiredDirectoryUrl(Uri? directoryUrl)
+    {
+        return directoryUrl is { IsAbsoluteUri: true } &&
+               RetiredDirectoryHosts.Contains(directoryUrl.Host, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public bool UsesRetiredDirectory()
+    {
+        return GetEffectiveDirectoryUrls().Any(IsRetiredDirectoryUrl);
+    }
+
+    /// <summary>
+    /// The store's directories with every retired one taken out and the current defaults added.
+    /// Directories the owner added on their own stay, in their saved order, ahead of the defaults.
+    /// A default directory on the same domain as one of the store's relays is left out, so custom
+    /// relays keep the same separation from the directories as the default relays.
+    /// </summary>
+    public IReadOnlyList<Uri> GetDirectoryUrlsWithRetiredReplaced()
+    {
+        var relayDomains = GetEffectiveOhttpRelayUrls()
+            .Select(OperatorDomain)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return NormalizeUrls(GetEffectiveDirectoryUrls()
+            .Where(static directoryUrl => !IsRetiredDirectoryUrl(directoryUrl))
+            .Concat(DefaultDirectoryUrls.Where(directoryUrl => !relayDomains.Contains(OperatorDomain(directoryUrl)))));
+    }
+
+    // The last two host labels stand in for the operator's registrable domain. That holds for
+    // every default directory, none of which sits under a multi-label public suffix, so a relay
+    // under such a suffix can never match a default directory by mistake.
+    internal static string OperatorDomain(Uri url)
+    {
+        return string.Join('.', url.Host.Split('.').TakeLast(2));
     }
 
     public void NormalizeUrlSettings()
