@@ -64,7 +64,8 @@ public class PayjoinSenderTickConcurrencyIntegrationTests(ITestOutputHelper help
             provider.GetRequiredService<PendingTransactionService>(),
             provider.GetRequiredService<PayjoinSenderSignatureHandler>(),
             NullLogger<PayjoinSenderSessionProcessor>.Instance,
-            provider.GetRequiredService<PayjoinSenderSigningRequestService>());
+            provider.GetRequiredService<PayjoinSenderSigningRequestService>(),
+            provider.GetRequiredService<IPayjoinSenderOtherPaymentLookup>());
 
         await processor.ProcessTickAsync(cts.Token).WaitAsync(cts.Token).ConfigureAwait(true);
 

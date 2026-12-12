@@ -44,7 +44,7 @@ public class PayjoinSenderDatabaseIntegrationTests
         if (exposed) Assert.True(store.TryMarkPaymentExposed("cancel"));
         await pending.CancelPendingTransaction(new("BTC", "store", request.Id)).ConfigureAwait(true);
         // No network or explorer dependency: any attempt to broadcast fails this test.
-        var handler = new PayjoinSenderSignatureHandler(store, pending, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
+        var handler = new PayjoinSenderSignatureHandler(store, pending, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
         await handler.ReconcileAsync(TestContext.Current.CancellationToken);
         Assert.True(store.TryGetSession("cancel", out var session));
         Assert.Null(session!.BroadcastTransactionId);
@@ -171,9 +171,9 @@ public class PayjoinSenderDatabaseIntegrationTests
         using var sender = transition.Save(bootstrap);
         for (var i = 0; i < 24; i++) CreateSession(store, $"poll-{i}", bootstrap.Load());
         var relay = new BoundedRelay();
-        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
+        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
         var processor = new PayjoinSenderSessionProcessor(store, relay, database.Networks, null!, null!, null!, null!, handler,
-            NullLogger<PayjoinSenderSessionProcessor>.Instance, null!);
+            NullLogger<PayjoinSenderSessionProcessor>.Instance, null!, null!);
         var tick = processor.ProcessTickAsync(TestContext.Current.CancellationToken);
         await relay.Full.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken).ConfigureAwait(true);
         try

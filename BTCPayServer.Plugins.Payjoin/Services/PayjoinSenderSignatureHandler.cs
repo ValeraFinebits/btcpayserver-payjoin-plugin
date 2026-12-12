@@ -25,6 +25,7 @@ internal sealed class PayjoinSenderSignatureHandler(
     PendingTransactionService pendingTransactionService,
     BTCPayNetworkProvider networkProvider,
     ExplorerClientProvider explorerClientProvider,
+    IPayjoinSenderOtherPaymentLookup otherPaymentLookup,
     ILogger<PayjoinSenderSignatureHandler> logger)
 {
     private static readonly Action<ILogger, string, Exception?> LogSessionStarted =
@@ -47,6 +48,7 @@ internal sealed class PayjoinSenderSignatureHandler(
     private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
     private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
+    private readonly IPayjoinSenderOtherPaymentLookup _otherPaymentLookup = otherPaymentLookup;
     private readonly ILogger<PayjoinSenderSignatureHandler> _logger = logger;
 
     /// <summary>
@@ -378,8 +380,9 @@ internal sealed class PayjoinSenderSignatureHandler(
 
     /// <summary>
     /// Ends a session that will never get the signature it waits for, through the shared
-    /// terminator: the signed original goes out when it exists, and a fallback the node refuses
-    /// transiently leaves the session in place for the next sweep to retry.
+    /// terminator: the signed original goes out when it exists and the wallet has not paid the
+    /// destination another way, and a fallback the node refuses transiently leaves the session
+    /// in place for the next sweep to retry.
     /// </summary>
     private async Task EndSessionAsync(PayjoinSenderSessionState session, string reason, CancellationToken cancellationToken)
     {
@@ -391,6 +394,7 @@ internal sealed class PayjoinSenderSignatureHandler(
             _pendingTransactionService,
             _explorerClientProvider.GetExplorerClient(network),
             network.NBitcoinNetwork,
+            _otherPaymentLookup,
             session,
             reason,
             cancellationToken).ConfigureAwait(false);

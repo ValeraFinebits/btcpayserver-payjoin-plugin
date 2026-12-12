@@ -99,7 +99,7 @@ public class PayjoinSenderSessionStoreTests
         var original = CreateAwaitingSignatureSession(store, "stale-signature", "round-A");
         store.StartSignedSession("stale-signature", ["bootstrap"], SignedOriginalHex);
         store.AwaitSignature("stale-signature", "round-B");
-        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
+        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
         // No network or signing dependencies are available: stale work must return before use.
         await handler.HandleSignedAsync(original, new PendingTransaction
         {

@@ -99,6 +99,7 @@ public class Plugin : BaseBTCPayServerPlugin
             provider.GetRequiredService<PayjoinPluginDbContextFactory>(),
             provider.GetRequiredService<IPayjoinUniqueConstraintViolationDetector>()));
         applicationBuilder.AddSingleton<PayjoinSenderService>();
+        applicationBuilder.AddSingleton<IPayjoinSenderOtherPaymentLookup, PayjoinSenderOtherPaymentLookup>();
         applicationBuilder.AddSingleton<PayjoinSenderSignatureHandler>();
         applicationBuilder.AddSingleton<PayjoinSenderSigningRequestService>();
         applicationBuilder.AddSingleton<IPayjoinSenderSessionProcessor, PayjoinSenderSessionProcessor>();
