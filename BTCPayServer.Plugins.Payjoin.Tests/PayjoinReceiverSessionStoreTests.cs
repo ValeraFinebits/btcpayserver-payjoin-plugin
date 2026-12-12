@@ -240,6 +240,27 @@ public class PayjoinReceiverSessionStoreTests
     }
 
     [Fact]
+    public void ShortenInputReservationsOnlyEverShortensTheHold()
+    {
+        using var testContext = new SessionStoreFixture();
+        var store = testContext.CreateStore();
+        var session = CreateSession(store, "invoice-shorten-reservation");
+        var other = CreateSession(store, "invoice-other-reservation");
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(store.TryReserveContributedInput(store.Owner(session.InvoiceId), session.StoreId,
+            new OutPoint(uint256.Parse("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"), 4), now.AddDays(1)));
+        Assert.True(store.TryReserveContributedInput(store.Owner(other.InvoiceId), other.StoreId,
+            new OutPoint(uint256.Parse("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), 5), now.AddDays(1)));
+
+        Assert.True(store.ShortenInputReservations(store.Owner(session.InvoiceId), now.AddMinutes(10)));
+        Assert.False(store.ShortenInputReservations(store.Owner(session.InvoiceId), now.AddMinutes(20)));
+
+        using var context = testContext.CreateDbContext();
+        Assert.Equal(now.AddMinutes(10), context.ReceiverInputReservations.Single(x => x.InvoiceId == session.InvoiceId).ExpiresAt);
+        Assert.Equal(now.AddDays(1), context.ReceiverInputReservations.Single(x => x.InvoiceId == other.InvoiceId).ExpiresAt);
+    }
+
+    [Fact]
     public void CleanupExpiredInputReservationsClearsMatchingSessionMetadata()
     {
         using var testContext = new SessionStoreFixture();
