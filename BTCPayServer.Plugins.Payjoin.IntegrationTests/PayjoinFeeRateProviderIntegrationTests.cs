@@ -10,13 +10,18 @@ public class PayjoinFeeRateProviderIntegrationTests(ITestOutputHelper helper) : 
 {
     [Fact]
     [Trait("Integration", "Integration")]
-    public async Task MaxFeeRateFollowsTheNodeEstimateAndNotBtcPayFixedFallback()
+    public async Task MaxFeeRateUsesBtcPayEstimatesButNotItsFixedRate()
     {
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
         using var tester = CreateServerTester(newDb: true);
         var context = await PayjoinAccountTestHelper
             .CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token)
             .ConfigureAwait(true);
+
+        // BTCPay's own fee chain still has the shape the plugin looks through.
+        var network = tester.NetworkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
+        var feeProvider = tester.PayTester.GetService<BTCPayServer.Services.IFeeProviderFactory>().CreateFeeProvider(network!);
+        Assert.NotNull(PayjoinFeeRateProvider.WithoutFixedRate(feeProvider));
 
         var maxFeeRate = await tester.PayTester.GetService<IPayjoinFeeRateProvider>()
             .GetMaxEffectiveFeeRateSatPerVbAsync(context.Merchant.StoreId, storeOverrideSatPerVb: null, cts.Token)
