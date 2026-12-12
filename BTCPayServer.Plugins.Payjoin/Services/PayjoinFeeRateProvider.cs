@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BTCPayServer.Plugins.Payjoin.Models;
 using BTCPayServer.Services;
+using BTCPayServer.Services.Fees;
 using Microsoft.Extensions.Logging;
 using NBitcoin;
 
@@ -28,29 +30,31 @@ internal sealed class PayjoinFeeRateProvider(
     BTCPayNetworkProvider networkProvider,
     ILogger<PayjoinFeeRateProvider> logger) : IPayjoinFeeRateProvider
 {
-    // The previous fixed cap, kept as the behavior-preserving fallback when no estimate is available.
-    internal const ulong FallbackMaxEffectiveFeeRateSatPerVb = 1000;
-
     // Headroom over the next-block estimate: senders legitimately pay above the estimate, and the
     // receiver only bears the extra fee on its own contribution, so a generous multiple avoids
     // failing honest payjoins while still tracking the prevailing rate.
     internal const int EstimateSafetyMultiplier = 3;
 
     // A quiet mempool can estimate 1 sat/vB; refusing every sender above 3 sat/vB would fail
-    // payjoins needlessly, so the estimate-driven cap never drops below this.
+    // payjoins needlessly, so the estimate-driven cap never drops below this. It is also the cap
+    // when no estimate is available: the receiver pays at most this rate on its own input. A
+    // sender who needs more than this gets no payjoin and its original still pays the invoice.
     internal const ulong MinimumMaxEffectiveFeeRateSatPerVb = 25;
 
     private const int EstimationBlockTarget = 1;
 
+    // Covers the node's own 10 s limit and one mempool.space request after it.
+    private static readonly TimeSpan EstimationTimeout = TimeSpan.FromSeconds(20);
+
     private static readonly Action<ILogger, string, Exception?> LogEstimationUnavailable =
         LoggerMessage.Define<string>(LogLevel.Debug, new EventId(1, nameof(LogEstimationUnavailable)),
-            "Payjoin fee estimation unavailable for store {StoreId}; using the fallback maximum fee rate.");
+            "Payjoin fee estimation unavailable for store {StoreId}; using the 25 sat/vB cap.");
 
     private readonly IFeeProviderFactory _feeProviderFactory = feeProviderFactory;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
     private readonly ILogger<PayjoinFeeRateProvider> _logger = logger;
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Fee estimation failing for any reason must degrade to the fallback cap, not break session creation.")]
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Fee estimation failing for any reason must degrade to the 25 sat/vB cap, not break session creation.")]
     public async Task<ulong> GetMaxEffectiveFeeRateSatPerVbAsync(
         string storeId,
         long? storeOverrideSatPerVb,
@@ -64,18 +68,55 @@ internal sealed class PayjoinFeeRateProvider(
                 var network = _networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
                 if (network is not null)
                 {
-                    var feeProvider = _feeProviderFactory.CreateFeeProvider(network);
-                    var feeRate = await feeProvider.GetFeeRateAsync(EstimationBlockTarget).ConfigureAwait(false);
-                    estimatedSatPerVb = feeRate.SatoshiPerByte;
+                    estimatedSatPerVb = await EstimateWithoutFixedRateAsync(
+                        _feeProviderFactory.CreateFeeProvider(network), cancellationToken).ConfigureAwait(false);
                 }
+
+                if (estimatedSatPerVb is null) LogEstimationUnavailable(_logger, storeId, null);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 LogEstimationUnavailable(_logger, storeId, ex);
             }
         }
 
         return ResolveMaxFeeRate(storeOverrideSatPerVb, estimatedSatPerVb);
+    }
+
+    /// <summary>
+    /// Asks BTCPay's fee sources for the next-block rate, in BTCPay's order and through its
+    /// caches, but without the fixed rate the chain ends in. That rate (100 sat/vB) is what BTCPay
+    /// returns when no source has an estimate; it is not a market rate, and tripled it would set a
+    /// 300 sat/vB cap. Null when no source has an estimate, or when the chain is not built the
+    /// way this expects.
+    /// </summary>
+    internal static async Task<decimal?> EstimateWithoutFixedRateAsync(IFeeProvider feeProvider, CancellationToken cancellationToken)
+    {
+        var sources = WithoutFixedRate(feeProvider);
+        if (sources is null)
+        {
+            return null;
+        }
+
+        var feeRate = await sources.GetFeeRateAsync(EstimationBlockTarget)
+            .WaitAsync(EstimationTimeout, cancellationToken).ConfigureAwait(false);
+        return feeRate.SatoshiPerByte;
+    }
+
+    /// <summary>
+    /// The sources of BTCPay's fee chain without its fixed rates. BTCPay wraps the chain in a
+    /// clamp whose type is not public but whose <c>Inner</c> property is. Leaving the clamp out
+    /// changes nothing here: it only raises a rate to the mempool minimum, and a next-block
+    /// estimate is not below that.
+    /// </summary>
+    internal static IFeeProvider? WithoutFixedRate(IFeeProvider feeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(feeProvider);
+
+        var chain = feeProvider as FallbackFeeProvider ??
+                    feeProvider.GetType().GetProperty("Inner")?.GetValue(feeProvider) as FallbackFeeProvider;
+        var sources = chain?.Providers.Where(static source => source is not StaticFeeProvider).ToArray();
+        return sources is { Length: > 0 } ? new FallbackFeeProvider(sources) : null;
     }
 
     internal static ulong ResolveMaxFeeRate(long? storeOverrideSatPerVb, decimal? estimatedSatPerVb)
@@ -97,6 +138,6 @@ internal sealed class PayjoinFeeRateProvider(
             return (ulong)bounded;
         }
 
-        return FallbackMaxEffectiveFeeRateSatPerVb;
+        return MinimumMaxEffectiveFeeRateSatPerVb;
     }
 }
