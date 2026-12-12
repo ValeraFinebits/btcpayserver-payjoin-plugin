@@ -122,6 +122,124 @@ public class PayjoinSenderOtherPaymentTests
             CreateTransaction([otherCoin], [change]), destination, original));
     }
 
+    [Fact]
+    public async Task AFeeBumpAfterTheHistoryWasReadIsFollowedToTheReplacement()
+    {
+        // The history was read while the ordinary payment was current. By the time it was
+        // fetched, a fee bump had replaced it, and the bump is newer than the history.
+        var (destination, original, ordinary) = CreateOrdinaryPayment();
+        var bumped = Bump(ordinary, 1_000);
+        var wallet = new FakeWallet()
+            .Add(ordinary, replacedBy: bumped)
+            .Add(bumped);
+
+        var found = await PayjoinSenderOtherPaymentLookup.FindInHistoryAsync(
+            [ordinary.GetHash()], wallet.GetAsync, destination, original, CancellationToken.None);
+
+        Assert.Equal(PayjoinSenderOtherPayment.PaidBy(bumped.GetHash()), found);
+    }
+
+    [Fact]
+    public async Task EveryFeeBumpIsFollowedToTheCurrentOne()
+    {
+        var (destination, original, ordinary) = CreateOrdinaryPayment();
+        var bumped = Bump(ordinary, 1_000);
+        var bumpedAgain = Bump(bumped, 1_000);
+        var wallet = new FakeWallet()
+            .Add(ordinary, replacedBy: bumped)
+            .Add(bumped, replacedBy: bumpedAgain)
+            .Add(bumpedAgain);
+
+        var found = await PayjoinSenderOtherPaymentLookup.FindInHistoryAsync(
+            [ordinary.GetHash()], wallet.GetAsync, destination, original, CancellationToken.None);
+
+        Assert.Equal(PayjoinSenderOtherPayment.PaidBy(bumpedAgain.GetHash()), found);
+    }
+
+    [Fact]
+    public async Task AReplacementThatNoLongerPaysTheDestinationIsNoOtherPayment()
+    {
+        // The operator cancelled the ordinary payment by sending its coins back to the wallet.
+        var (destination, original, ordinary) = CreateOrdinaryPayment();
+        using var changeKey = new Key();
+        var cancelled = CreateTransaction(
+            ordinary.Inputs.Select(input => input.PrevOut).ToArray(),
+            [changeKey.GetScriptPubKey(ScriptPubKeyType.Segwit)]);
+        var wallet = new FakeWallet()
+            .Add(ordinary, replacedBy: cancelled)
+            .Add(cancelled);
+
+        var found = await PayjoinSenderOtherPaymentLookup.FindInHistoryAsync(
+            [ordinary.GetHash()], wallet.GetAsync, destination, original, CancellationToken.None);
+
+        Assert.Equal(PayjoinSenderOtherPayment.None, found);
+    }
+
+    [Fact]
+    public async Task AReplacementTheWalletCannotReturnIsNotAnAnswer()
+    {
+        var (destination, original, ordinary) = CreateOrdinaryPayment();
+        var wallet = new FakeWallet().Add(ordinary, replacedBy: Bump(ordinary, 1_000));
+
+        var found = await PayjoinSenderOtherPaymentLookup.FindInHistoryAsync(
+            [ordinary.GetHash()], wallet.GetAsync, destination, original, CancellationToken.None);
+
+        Assert.Equal(PayjoinSenderOtherPayment.Unknown, found);
+    }
+
+    [Fact]
+    public async Task AReplacementChainThatNeverEndsIsNotAnAnswer()
+    {
+        var (destination, original, ordinary) = CreateOrdinaryPayment();
+        var bumped = Bump(ordinary, 1_000);
+        var wallet = new FakeWallet()
+            .Add(ordinary, replacedBy: bumped)
+            .Add(bumped, replacedBy: ordinary);
+
+        var found = await PayjoinSenderOtherPaymentLookup.FindInHistoryAsync(
+            [ordinary.GetHash()], wallet.GetAsync, destination, original, CancellationToken.None);
+
+        Assert.Equal(PayjoinSenderOtherPayment.Unknown, found);
+    }
+
+    private static (Script Destination, Transaction Original, Transaction Ordinary) CreateOrdinaryPayment()
+    {
+        using var destinationKey = new Key();
+        using var changeKey = new Key();
+        var destination = destinationKey.GetScriptPubKey(ScriptPubKeyType.Segwit);
+        var change = changeKey.GetScriptPubKey(ScriptPubKeyType.Segwit);
+        var original = CreateTransaction([new OutPoint(uint256.One, 0)], [destination, change]);
+        var ordinary = CreateTransaction([new OutPoint(uint256.One, 1)], [destination, change]);
+        return (destination, original, ordinary);
+    }
+
+    /// <summary>The same payment with <paramref name="extraFeeSats"/> taken from its last output.</summary>
+    private static Transaction Bump(Transaction transaction, long extraFeeSats)
+    {
+        var bumped = transaction.Clone();
+        bumped.Outputs[^1].Value -= Money.Satoshis(extraFeeSats);
+        return bumped;
+    }
+
+    private sealed class FakeWallet
+    {
+        private readonly Dictionary<uint256, NBXplorer.Models.TransactionResult> _transactions = [];
+
+        public FakeWallet Add(Transaction transaction, Transaction? replacedBy = null)
+        {
+            _transactions[transaction.GetHash()] = new NBXplorer.Models.TransactionResult
+            {
+                Transaction = transaction,
+                TransactionHash = transaction.GetHash(),
+                ReplacedBy = replacedBy?.GetHash()
+            };
+            return this;
+        }
+
+        public Task<NBXplorer.Models.TransactionResult?> GetAsync(uint256 transactionId, CancellationToken cancellationToken) =>
+            Task.FromResult(_transactions.GetValueOrDefault(transactionId));
+    }
+
     private static Transaction CreateTransaction(OutPoint[] inputs, Script[] outputs)
     {
         var transaction = Network.RegTest.CreateTransaction();

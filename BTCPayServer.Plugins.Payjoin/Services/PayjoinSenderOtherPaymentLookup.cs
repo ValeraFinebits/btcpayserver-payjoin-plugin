@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -100,28 +101,16 @@ internal sealed class PayjoinSenderOtherPaymentLookup(
                 return PayjoinSenderOtherPayment.None;
             }
 
-            var originalId = original.GetHash();
             var history = await wallet.FetchTransactionHistory(
                 derivationScheme.AccountDerivation,
                 interval: DateTimeOffset.UtcNow - session.CreatedAt,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            foreach (var line in history)
-            {
-                if (line.TransactionId == originalId)
-                {
-                    continue;
-                }
-
-                // A replaced transaction pays nobody any more.
-                var candidate = await wallet.GetTransactionAsync(line.TransactionId, cancellationToken).ConfigureAwait(false);
-                if (candidate is { ReplacedBy: null, Transaction: { } transaction } &&
-                    PaysAnotherWay(transaction, destination, original))
-                {
-                    return PayjoinSenderOtherPayment.PaidBy(line.TransactionId);
-                }
-            }
-
-            return PayjoinSenderOtherPayment.None;
+            return await FindInHistoryAsync(
+                history.Select(static line => line.TransactionId),
+                async (transactionId, token) => await wallet.GetTransactionAsync(transactionId, token).ConfigureAwait(false),
+                destination,
+                original,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -134,6 +123,64 @@ internal sealed class PayjoinSenderOtherPaymentLookup(
             return PayjoinSenderOtherPayment.Unknown;
         }
     }
+
+    /// <summary>
+    /// Looks through the wallet history <paramref name="historyIds"/> for a payment to
+    /// <paramref name="destination"/> other than <paramref name="original"/>.
+    ///
+    /// The history is read once and each transaction is fetched afterwards, so a payment can be
+    /// fee-bumped in between: its fetched copy then says it was replaced, while the replacement
+    /// is newer than the history that was read. A replaced transaction is therefore followed to
+    /// the one that replaced it, and that one decides. A replacement the wallet cannot return,
+    /// or a chain longer than <see cref="MaxReplacementHops"/>, is not an answer.
+    /// </summary>
+    internal static async Task<PayjoinSenderOtherPayment> FindInHistoryAsync(
+        IEnumerable<uint256> historyIds,
+        Func<uint256, CancellationToken, Task<TransactionResult?>> getTransaction,
+        Script destination,
+        Transaction original,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(historyIds);
+        ArgumentNullException.ThrowIfNull(getTransaction);
+
+        var originalId = original.GetHash();
+        foreach (var transactionId in historyIds)
+        {
+            if (transactionId == originalId)
+            {
+                continue;
+            }
+
+            var candidateId = transactionId;
+            var candidate = await getTransaction(candidateId, cancellationToken).ConfigureAwait(false);
+            for (var hops = 0; candidate?.ReplacedBy is { } replacementId; hops++)
+            {
+                if (hops == MaxReplacementHops)
+                {
+                    return PayjoinSenderOtherPayment.Unknown;
+                }
+
+                candidateId = replacementId;
+                candidate = await getTransaction(candidateId, cancellationToken).ConfigureAwait(false);
+                if (candidate is null)
+                {
+                    return PayjoinSenderOtherPayment.Unknown;
+                }
+            }
+
+            if (candidate?.Transaction is { } transaction &&
+                PaysAnotherWay(transaction, destination, original))
+            {
+                return PayjoinSenderOtherPayment.PaidBy(candidateId);
+            }
+        }
+
+        return PayjoinSenderOtherPayment.None;
+    }
+
+    /// <summary>How many fee bumps of one payment the lookup follows before it gives up for this tick.</summary>
+    internal const int MaxReplacementHops = 25;
 
     /// <summary>
     /// True when <paramref name="candidate"/> pays <paramref name="destination"/> and can confirm
