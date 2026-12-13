@@ -64,16 +64,16 @@ public class PayjoinFeeRateProviderTests
     }
 
     [Fact]
-    public void ResolveMaxFeeRateFallsBackWithoutAnEstimate()
+    public void ResolveMaxFeeRateUsesTheMinimumCapWithoutAnEstimate()
     {
-        Assert.Equal(PayjoinFeeRateProvider.FallbackMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(null, estimatedSatPerVb: null));
-        Assert.Equal(PayjoinFeeRateProvider.FallbackMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(null, estimatedSatPerVb: 0m));
+        Assert.Equal(PayjoinFeeRateProvider.MinimumMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(null, estimatedSatPerVb: null));
+        Assert.Equal(PayjoinFeeRateProvider.MinimumMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(null, estimatedSatPerVb: 0m));
     }
 
     [Fact]
     public void ResolveMaxFeeRateIgnoresNonPositiveOverrides()
     {
-        Assert.Equal(PayjoinFeeRateProvider.FallbackMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(0, estimatedSatPerVb: null));
-        Assert.Equal(PayjoinFeeRateProvider.FallbackMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(-5, estimatedSatPerVb: null));
+        Assert.Equal(PayjoinFeeRateProvider.MinimumMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(0, estimatedSatPerVb: null));
+        Assert.Equal(PayjoinFeeRateProvider.MinimumMaxEffectiveFeeRateSatPerVb, PayjoinFeeRateProvider.ResolveMaxFeeRate(-5, estimatedSatPerVb: null));
     }
 }
