@@ -30,7 +30,15 @@ internal sealed record PayjoinSenderSessionState(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string[] Events,
-    bool PaymentExposed = false);
+    bool PaymentExposed = false)
+{
+    /// <summary>
+    /// The payjoin is over and the receiver may hold the signed original, so the operator decides
+    /// whether to pay without payjoin or to close the payment.
+    /// </summary>
+    internal bool AwaitsOperator => PaymentExposed && FailureMessage is not null &&
+        Status is PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature;
+}
 
 /// <summary>
 /// Persists sender payjoin sessions and their rust-payjoin event logs, mirroring the receiver
@@ -478,6 +486,25 @@ public sealed class PayjoinSenderSessionStore
         if (session.PaymentExposed)
             return true;
         session.PaymentExposed = true;
+        session.UpdatedAt = DateTimeOffset.UtcNow;
+        try { context.SaveChanges(); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        return true;
+    }
+
+    /// <summary>
+    /// Records why a shared session's payjoin ended. The message on a live session is what says
+    /// that it waits for the operator: the sweep stops driving its payjoin, and the Send page
+    /// asks for a decision. Returns false when nothing changed.
+    /// </summary>
+    internal bool TryAwaitOperator(string senderSessionId, string reason)
+    {
+        using var context = _pluginDbContextFactory.CreateContext();
+        var session = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == senderSessionId);
+        if (session is null || !session.PaymentExposed || session.FailureMessage is not null ||
+            session.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
+            return false;
+        session.FailureMessage = reason;
         session.UpdatedAt = DateTimeOffset.UtcNow;
         try { context.SaveChanges(); }
         catch (DbUpdateConcurrencyException) { return false; }

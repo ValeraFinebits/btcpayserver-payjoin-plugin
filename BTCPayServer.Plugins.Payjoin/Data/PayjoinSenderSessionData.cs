@@ -17,9 +17,9 @@ internal class PayjoinSenderSessionData
 
     public long AmountSats { get; set; }
 
-    // The txid of the original transaction. It doubles as the fallback the sender
-    // broadcasts when the payjoin does not complete, and as the dedup handle against
-    // double-paying the same URI. The unsigned txid is stable for the segwit inputs
+    // The txid of the original transaction. It doubles as the plain payment the
+    // operator can send when the payjoin does not complete, and as the dedup handle
+    // against double-paying the same URI. The unsigned txid is stable for the segwit inputs
     // this plugin sends, so it is known before signing. TODO: index sessions on the
     // receiver's ephemeral pubkey once the bindings expose PjParam.receiver_pubkey().
     public string OriginalTransactionId { get; set; } = null!;
@@ -48,8 +48,8 @@ internal class PayjoinSenderSessionData
     // no pending transaction does, so the next transaction this store builds must not take them.
     public string[] OutpointsUsed { get; set; } = [];
 
-    // The signed original, as raw transaction hex. It is the fallback: the payment this session
-    // makes if the payjoin does not happen. rust-payjoin holds a copy, but only while the session
+    // The signed original, as raw transaction hex. It is the fallback: the payment the
+    // operator can make if the payjoin does not happen. rust-payjoin holds a copy, but only while the session
     // is open, and it closes the session as soon as it hands over a proposal. Keeping our own
     // copy means the operator can always fall back to the plain payment.
     public string? OriginalTransactionHex { get; set; }
@@ -63,11 +63,13 @@ internal class PayjoinSenderSessionData
     public string? RequestBaseUrl { get; set; }
 
     // Set when a transaction reaches the network: the payjoin txid when the proposal
-    // completed, or the original txid when the fallback was broadcast.
+    // completed, or the original txid when the fallback was broadcast, by whoever did.
     public string? BroadcastTransactionId { get; set; }
 
     public PayjoinSenderSessionStatus Status { get; set; }
 
+    // Why the session ended. On a live session it says why the payjoin ended while the payment
+    // waits for the operator to send it without payjoin or close it.
     public string? FailureMessage { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

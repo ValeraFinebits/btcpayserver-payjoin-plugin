@@ -45,8 +45,8 @@ internal sealed record PayjoinSenderStartResult(
 /// the original transaction from the store's wallet, hands it to the library's sender state
 /// machine, and persists the session for the poller to drive. A hot wallet signs here. Any other
 /// wallet signs through BTCPay's pending transactions, and the session waits until it does. The
-/// original transaction never touches the network here; it is the fallback the poller broadcasts
-/// when the payjoin does not complete.
+/// original transaction never touches the network here; it is the plain payment the operator can
+/// still send when the payjoin does not complete.
 /// </summary>
 public sealed class PayjoinSenderService(
     BTCPayNetworkProvider networkProvider,

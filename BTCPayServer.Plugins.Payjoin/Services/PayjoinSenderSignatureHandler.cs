@@ -25,7 +25,6 @@ internal sealed class PayjoinSenderSignatureHandler(
     PendingTransactionService pendingTransactionService,
     BTCPayNetworkProvider networkProvider,
     ExplorerClientProvider explorerClientProvider,
-    IPayjoinSenderOtherPaymentLookup otherPaymentLookup,
     ILogger<PayjoinSenderSignatureHandler> logger)
 {
     private static readonly Action<ILogger, string, Exception?> LogSessionStarted =
@@ -42,13 +41,15 @@ internal sealed class PayjoinSenderSignatureHandler(
             "Payjoin sender session {SenderSessionId} could not broadcast; it retries next tick");
     private static readonly Action<ILogger, string, string, Exception?> LogSessionAbandoned =
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(4, nameof(LogSessionAbandoned)),
-            "Payjoin sender session {SenderSessionId} will never be signed: {Reason}");
+            "Payjoin sender session {SenderSessionId} will not complete as a payjoin: {Reason}");
+    private static readonly Action<ILogger, string, string?, Exception?> LogOriginalAlreadyBroadcast =
+        LoggerMessage.Define<string, string?>(LogLevel.Information, new EventId(6, nameof(LogOriginalAlreadyBroadcast)),
+            "Payjoin sender session {SenderSessionId} was paid without payjoin: its original {TransactionId} is already on the network");
 
     private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
     private readonly PendingTransactionService _pendingTransactionService = pendingTransactionService;
     private readonly BTCPayNetworkProvider _networkProvider = networkProvider;
     private readonly ExplorerClientProvider _explorerClientProvider = explorerClientProvider;
-    private readonly IPayjoinSenderOtherPaymentLookup _otherPaymentLookup = otherPaymentLookup;
     private readonly ILogger<PayjoinSenderSignatureHandler> _logger = logger;
 
     /// <summary>
@@ -58,8 +59,8 @@ internal sealed class PayjoinSenderSignatureHandler(
     /// </summary>
     internal async Task ReconcileAsync(CancellationToken cancellationToken)
     {
-        // The first two sweeps can touch the network (a fallback broadcast, a proposal
-        // broadcast), so each session runs its own guarded task and one slow session does not
+        // The first two sweeps can touch the network (a proposal broadcast, a look for the
+        // original), so each session runs its own guarded task and one slow session does not
         // delay the rest.
         await Parallel.ForEachAsync(_senderSessionStore.GetSessionsAwaitingSignature(),
             PayjoinSenderSessionLock.WorkerOptions(cancellationToken),
@@ -186,7 +187,7 @@ internal sealed class PayjoinSenderSignatureHandler(
         {
             if (session.PendingTransactionId is null)
             {
-                await EndSessionAsync(session, "the session records no pending transaction", cancellationToken).ConfigureAwait(false);
+                await EndSessionAsync(session, session.FailureMessage ?? "the session records no pending transaction", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -195,6 +196,14 @@ internal sealed class PayjoinSenderSignatureHandler(
                     PayjoinConstants.BitcoinCode,
                     session.StoreId,
                     session.PendingTransactionId)).ConfigureAwait(false);
+            if (session.AwaitsOperator && pendingTransaction?.State is not PendingTransactionState.Broadcast)
+            {
+                // The payjoin is over. All that can still happen without the operator is that
+                // the original shows up on the network.
+                await EndSessionAsync(session, session.FailureMessage!, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (pendingTransaction is null)
             {
                 await EndSessionAsync(session, "the pending transaction no longer exists", cancellationToken).ConfigureAwait(false);
@@ -213,8 +222,11 @@ internal sealed class PayjoinSenderSignatureHandler(
                     await CompleteFromExternalBroadcastAsync(session, pendingTransaction).ConfigureAwait(false);
                     break;
                 case PendingTransactionState.Cancelled:
-                    await PayjoinSenderSessionResourceReleaser.CancelUnsharedAsync(
-                        _pendingTransactionService, _senderSessionStore, session).ConfigureAwait(false);
+                    // Cancelling the second signature ends the payjoin, but the receiver already
+                    // holds the original, so that payment still needs a decision.
+                    if (!await PayjoinSenderSessionResourceReleaser.CancelUnsharedAsync(
+                            _pendingTransactionService, _senderSessionStore, session).ConfigureAwait(false))
+                        await EndSessionAsync(session, "the signing request was cancelled", cancellationToken).ConfigureAwait(false);
                     break;
                 case PendingTransactionState.Expired:
                     await EndSessionAsync(session, "the transaction expired before it was signed", cancellationToken).ConfigureAwait(false);
@@ -296,7 +308,7 @@ internal sealed class PayjoinSenderSignatureHandler(
     /// </summary>
     private void StartSession(PayjoinSenderSessionState session, PSBT signedPsbt)
     {
-        // rust-payjoin needs the original complete, because it broadcasts it as the fallback.
+        // rust-payjoin needs the original complete, because the receiver gets it as the fallback.
         if (!signedPsbt.TryFinalize(out var errors))
         {
             throw new InvalidOperationException($"the signed original could not be finalized: {string.Join("; ", errors.Select(e => e.ToString()))}");
@@ -354,8 +366,8 @@ internal sealed class PayjoinSenderSignatureHandler(
         catch (PayjoinSenderBroadcastException ex) when (ex.Permanent)
         {
             // The payjoin can never be accepted, most likely because the receiver's input was
-            // spent in the meantime. The payment still happens: the original spends only this
-            // wallet's coins.
+            // spent in the meantime. The original spends only this wallet's coins, so the
+            // operator can still pay with it.
             await EndSessionAsync(session, $"the payjoin transaction was refused: {ex.Message}", cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -379,25 +391,25 @@ internal sealed class PayjoinSenderSignatureHandler(
     }
 
     /// <summary>
-    /// Ends a session that will never get the signature it waits for, through the shared
-    /// terminator: the signed original goes out when it exists and the wallet has not paid the
-    /// destination another way, and a fallback the node refuses transiently leaves the session
-    /// in place for the next sweep to retry.
+    /// Ends the payjoin of a session that will never get the signature it waits for, through the
+    /// shared terminator. Nothing is broadcast.
     /// </summary>
     private async Task EndSessionAsync(PayjoinSenderSessionState session, string reason, CancellationToken cancellationToken)
     {
-        LogSessionAbandoned(_logger, session.SenderSessionId, reason, null);
         var network = _networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode)
             ?? throw new InvalidOperationException("BTC network not available");
-        await PayjoinSenderSessionTerminator.EndAsync(
+        var outcome = await PayjoinSenderSessionTerminator.EndAsync(
             _senderSessionStore,
             _pendingTransactionService,
             _explorerClientProvider.GetExplorerClient(network),
             network.NBitcoinNetwork,
-            _otherPaymentLookup,
             session,
             reason,
             cancellationToken).ConfigureAwait(false);
+        if (outcome == PayjoinSenderTerminalOutcome.AlreadyPaid)
+            LogOriginalAlreadyBroadcast(_logger, session.SenderSessionId, session.OriginalTransactionId, null);
+        else if (outcome != PayjoinSenderTerminalOutcome.Unchanged)
+            LogSessionAbandoned(_logger, session.SenderSessionId, reason, null);
     }
 
     /// <summary>

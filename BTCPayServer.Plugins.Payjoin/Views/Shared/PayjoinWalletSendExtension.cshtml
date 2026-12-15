@@ -29,8 +29,8 @@
     <div class="alert alert-info mt-3" id="payjoin-async-offer">
         <p text-translate="true">
             This destination supports async payjoin. The receiver does not have to be online now:
-            the payjoin completes in the background, and the plain payment goes out on its own if
-            it does not. A wallet that cannot sign on the server asks for a second signature when
+            the payjoin completes in the background. If it does not complete, you decide on the
+            Async Payjoin Payments page whether to send the plain payment. A wallet that cannot sign on the server asks for a second signature when
             the receiver answers.
         </p>
         <input type="hidden" name="AsyncPayjoinBip21" value="@bip21" />
