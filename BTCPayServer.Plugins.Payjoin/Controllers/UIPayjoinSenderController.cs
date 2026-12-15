@@ -223,7 +223,7 @@ public class UIPayjoinSenderController : Controller
         TempData.SetStatusMessageModel(new StatusMessageModel
         {
             Severity = StatusMessageModel.StatusSeverity.Success,
-            Message = $"Payjoin sender session started. The payment completes in the background; the fallback transaction id is {result.OriginalTransactionId}."
+            Message = $"Payjoin sender session started. If the payjoin does not complete, the plain payment {result.OriginalTransactionId} waits here for your decision."
         });
         return RedirectToAction(nameof(Send), new { storeId });
     }
@@ -246,12 +246,25 @@ public class UIPayjoinSenderController : Controller
         return RedirectAfterStop(storeId, result);
     }
 
+    [HttpPost("{senderSessionId}/close")]
+    [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie, Policy = WalletPolicies.CanCancelWalletTransactions)]
+    public async Task<IActionResult> Close(string storeId, string senderSessionId, CancellationToken cancellationToken)
+    {
+        var result = await _senderSessionProcessor
+            .CloseWithoutPayingAsync(storeId, senderSessionId, cancellationToken)
+            .ConfigureAwait(false);
+        return RedirectAfterStop(storeId, result);
+    }
+
     private IActionResult RedirectAfterStop(string storeId, PayjoinSenderCancelResult result)
     {
         TempData.SetStatusMessageModel(new StatusMessageModel
         {
             Severity = result.Success ? StatusMessageModel.StatusSeverity.Success : StatusMessageModel.StatusSeverity.Error,
-            Message = !result.Success ? result.Error : result.BroadcastTransactionId is null
+            Message = !result.Success ? result.Error
+                : result.ClosedWithoutPaying
+                ? "The payment was closed without sending it. The receiver may still hold the signed payment and can still broadcast it."
+                : result.BroadcastTransactionId is null
                 ? "The payment was cancelled. Nothing was broadcast, so the coins are free again."
                 : $"The payjoin was skipped and the plain payment was broadcast as {result.BroadcastTransactionId}."
         });
@@ -271,7 +284,7 @@ public class UIPayjoinSenderController : Controller
                     SenderSessionId = x.SenderSessionId,
                     DestinationAddress = x.DestinationAddress,
                     AmountSats = x.AmountSats,
-                    Status = x.Status switch
+                    Status = x.AwaitsOperator ? "Waiting for your decision" : x.Status switch
                     {
                         PayjoinSenderSessionStatus.Pending => "Pending",
                         PayjoinSenderSessionStatus.CompletedPayjoin => "Completed (payjoin)",
@@ -280,7 +293,7 @@ public class UIPayjoinSenderController : Controller
                         PayjoinSenderSessionStatus.AwaitingSignature => "Waiting for signature",
                         _ => x.Status.ToString()
                     },
-                    PendingTransactionId = x.Status == PayjoinSenderSessionStatus.AwaitingSignature
+                    PendingTransactionId = x.Status == PayjoinSenderSessionStatus.AwaitingSignature && !x.AwaitsOperator
                         ? x.PendingTransactionId
                         : null,
                     CanCancel = x.Status is PayjoinSenderSessionStatus.Pending

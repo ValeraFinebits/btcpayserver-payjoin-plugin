@@ -43,14 +43,16 @@ public class PayjoinSenderDatabaseIntegrationTests
             status: signingRequest ? PayjoinSenderSessionStatus.AwaitingSignature : PayjoinSenderSessionStatus.Pending);
         if (exposed) Assert.True(store.TryMarkPaymentExposed("cancel"));
         await pending.CancelPendingTransaction(new("BTC", "store", request.Id)).ConfigureAwait(true);
-        // No network or explorer dependency: any attempt to broadcast fails this test.
-        var handler = new PayjoinSenderSignatureHandler(store, pending, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
+        // The explorer has no client: any attempt to broadcast fails this test.
+        var handler = new PayjoinSenderSignatureHandler(store, pending, database.Networks, new MissingExplorer(database.Networks), NullLogger<PayjoinSenderSignatureHandler>.Instance);
         await handler.ReconcileAsync(TestContext.Current.CancellationToken);
         Assert.True(store.TryGetSession("cancel", out var session));
         Assert.Null(session!.BroadcastTransactionId);
         Assert.Equal(exposed ? 1 : 0, store.GetOutpointsHeldByLiveSessions("store").Count);
         Assert.Equal(exposed ? (signingRequest ? PayjoinSenderSessionStatus.AwaitingSignature : PayjoinSenderSessionStatus.Pending)
             : PayjoinSenderSessionStatus.Failed, session.Status);
+        // Cancelling the second signature ends the payjoin, so the shared payment needs a decision.
+        Assert.Equal(exposed && signingRequest, session.AwaitsOperator);
         if (!exposed)
         {
             Assert.Null(session.PendingTransactionId);
@@ -171,9 +173,9 @@ public class PayjoinSenderDatabaseIntegrationTests
         using var sender = transition.Save(bootstrap);
         for (var i = 0; i < 24; i++) CreateSession(store, $"poll-{i}", bootstrap.Load());
         var relay = new BoundedRelay();
-        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
+        var handler = new PayjoinSenderSignatureHandler(store, null!, null!, null!, NullLogger<PayjoinSenderSignatureHandler>.Instance);
         var processor = new PayjoinSenderSessionProcessor(store, relay, database.Networks, null!, null!, null!, null!, handler,
-            NullLogger<PayjoinSenderSessionProcessor>.Instance, null!, null!);
+            NullLogger<PayjoinSenderSessionProcessor>.Instance, null!);
         var tick = processor.ProcessTickAsync(TestContext.Current.CancellationToken);
         await relay.Full.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken).ConfigureAwait(true);
         try
@@ -349,6 +351,11 @@ public class PayjoinSenderDatabaseIntegrationTests
             await using var contextLifetime = context.ConfigureAwait(false);
             await context.Database.EnsureDeletedAsync(CancellationToken.None).ConfigureAwait(false);
         }
+    }
+
+    private sealed class MissingExplorer(BTCPayNetworkProvider networks) : ExplorerClientProvider(networks, null!)
+    {
+        public override NBXplorer.ExplorerClient GetExplorerClient(string cryptoCode) => null!;
     }
 
     private sealed class InterceptingFactory(IOptions<DatabaseOptions> options) : PayjoinPluginDbContextFactory(options)

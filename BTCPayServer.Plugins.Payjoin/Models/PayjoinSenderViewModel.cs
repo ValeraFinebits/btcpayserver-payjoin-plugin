@@ -33,8 +33,8 @@ public class PayjoinSenderSessionViewModel
 
     // True once the signed original has been posted to the receiver's directory. Before that,
     // stopping drops the payment and frees the coins. After it, the receiver holds a signed
-    // transaction it can broadcast at any time, so the only honest action is to make the
-    // payment now without the payjoin.
+    // transaction it can broadcast at any time, so the operator either makes the payment
+    // now without the payjoin, or closes it knowing that.
     public bool PaymentShared { get; init; }
 
     public string? BroadcastTransactionId { get; init; }

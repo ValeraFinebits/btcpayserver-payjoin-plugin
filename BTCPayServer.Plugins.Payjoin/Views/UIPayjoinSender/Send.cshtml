@@ -21,11 +21,12 @@
         <p class="text-muted" text-translate="true">
             Payments start on the wallet send screen: paste a BIP 21 URI that advertises payjoin
             support, and the async option appears there. This page follows the sessions those
-            payments run in. A session delivers the payjoin when the receiver responds, and it
-            broadcasts the plain payment when the payjoin window closes. Nothing is broadcast
-            before one of the two happens. A payment can be cancelled until its signed original
-            has been shared with the receiver; after that it can only be paid now, without the
-            payjoin. A hot wallet signs on the server. Any other wallet signs
+            payments run in. A session sends the payjoin when the receiver responds. If the
+            payjoin does not complete, the plain payment is not sent automatically: it waits here
+            until you pay it without payjoin or close it. A payment can be cancelled until its
+            signed original has been shared with the receiver. After that the receiver can
+            broadcast it too, and the session then completes by itself. A hot wallet signs on
+            the server. Any other wallet signs
             on the usual BTCPay screen, with the vault, a hardware device, a seed or the other
             multisig signers, and it signs a second time when the receiver returns a proposal.
         </p>
@@ -91,8 +92,15 @@ else
                                 <form method="post" asp-action="PayNow" asp-route-storeId="@Model.StoreId" asp-route-senderSessionId="@session.SenderSessionId">
                                     <button type="submit" class="btn btn-link btn-sm p-0" text-translate="true">Pay now without payjoin</button>
                                     <div class="text-muted small" text-translate="true">
-                                        The receiver already holds the signed payment, so it cannot be cancelled.
-                                        This sends it now as a plain transaction instead of waiting for the payjoin.
+                                        This sends the plain transaction now. Check first that you have not
+                                        already paid another way, or you pay twice.
+                                    </div>
+                                </form>
+                                <form method="post" asp-action="Close" asp-route-storeId="@Model.StoreId" asp-route-senderSessionId="@session.SenderSessionId" class="mt-2">
+                                    <button type="submit" class="btn btn-link btn-sm p-0" text-translate="true">Close without paying</button>
+                                    <div class="text-muted small" text-translate="true">
+                                        Nothing is broadcast and the coins are free again, but the receiver may
+                                        still hold the signed payment and can still broadcast it.
                                     </div>
                                 </form>
                             }

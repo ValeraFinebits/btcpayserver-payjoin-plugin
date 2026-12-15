@@ -4,7 +4,6 @@ using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
 using BTCPayServer.Plugins.Payjoin.IntegrationTests.TestUtils;
 using BTCPayServer.Plugins.Payjoin.Services;
-using BTCPayServer.Services.Wallets;
 using BTCPayServer.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -490,12 +489,12 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
     [Fact]
     [Trait("Integration", "Integration")]
-    public async Task ASpentReceiverInputEndsTheSessionWithTheFallback()
+    public async Task ASpentReceiverInputLeavesThePaymentToTheOperatorUntilTheOriginalIsBroadcast()
     {
         // Between the proposal coming back and its broadcast, the receiver's contributed input
-        // can be spent by something else. The payjoin is then refused permanently, and the
-        // session must fall back to the original instead of retrying for ever: the original
-        // spends only this wallet's coins, so the payment still completes.
+        // can be spent by something else. The payjoin is then refused permanently. The session
+        // must not send the original by itself: it waits for the operator. The receiver holds
+        // that original too, and once it broadcasts it the session completes.
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
         using var tester = CreateServerTester(newDb: true);
         var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
@@ -544,9 +543,19 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
         await SignPendingTransactionAsync(tester, payer, proposalPendingTransactionId, cts.Token).ConfigureAwait(true);
 
+        var waitingSession = await WaitForOperatorDecisionAsync(senderSessionStore, startResult.SenderSessionId!, cts.Token).ConfigureAwait(true);
+        // More sweeps change nothing: the original stays unsent.
+        await tester.PayTester.GetService<IPayjoinSenderSessionProcessor>().ProcessTickAsync(cts.Token).ConfigureAwait(true);
+        Assert.DoesNotContain(uint256.Parse(startResult.OriginalTransactionId!), await tester.ExplorerNode.GetRawMempoolAsync(cts.Token).ConfigureAwait(true));
+
+        // Play the receiver, who broadcasts the original it was given.
+        await tester.ExplorerNode.SendRawTransactionAsync(
+            Transaction.Parse(waitingSession.OriginalTransactionHex!, network.NBitcoinNetwork), cts.Token).ConfigureAwait(true);
+
         var completedSession = await WaitForTerminalSessionAsync(senderSessionStore, startResult.SenderSessionId!, cts.Token).ConfigureAwait(true);
         Assert.Equal(PayjoinSenderSessionStatus.CompletedFallback, completedSession.Status);
         Assert.Equal(startResult.OriginalTransactionId, completedSession.BroadcastTransactionId);
+        await AssertNoActionablePendingTransactionEventuallyAsync(tester, payer.StoreId, cts.Token).ConfigureAwait(true);
 
         // The plain payment is real and pays the merchant.
         var rewardAddress = await tester.ExplorerNode.GetNewAddressAsync(cts.Token).ConfigureAwait(true);
@@ -556,12 +565,12 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
     [Fact]
     [Trait("Integration", "Integration")]
-    public async Task AnOrdinaryPaymentToTheSameDestinationHoldsTheFallbackBack()
+    public async Task AnOperatorWhoPaidAnotherWayClosesThePaymentWithoutPayingAgain()
     {
         // An operator who stopped waiting on a payjoin pays the invoice with an ordinary send.
         // The session holds its own coins, so that send spends different ones and the signed
         // original stays valid. When the payjoin then fails, broadcasting the original would
-        // pay the merchant a second time: the session must end without it.
+        // pay the merchant a second time: the session waits, and the operator closes it.
         using var cts = new CancellationTokenSource(PayjoinIntegrationTestSupport.TestTimeout);
         using var tester = CreateServerTester(newDb: true);
         var context = await PayjoinAccountTestHelper.CreateInitializedTestContextAsync(tester, cancellationToken: cts.Token).ConfigureAwait(true);
@@ -595,7 +604,7 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         var network = tester.NetworkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode);
         Assert.NotNull(network);
         var sessionOutpoints = parkedSession!.OutpointsUsed.Select(OutPoint.Parse).ToList();
-        var ordinaryPaymentId = await PayFromOtherCoinsAsync(
+        await PayFromOtherCoinsAsync(
             tester,
             payer,
             network!,
@@ -617,23 +626,23 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
         var minerAddress = await tester.ExplorerNode.GetNewAddressAsync(cts.Token).ConfigureAwait(true);
         await tester.ExplorerNode.GenerateToAddressAsync(1, minerAddress, cts.Token).ConfigureAwait(true);
 
-        // The wallet has to know about the ordinary payment before the session is asked to end.
-        var wallet = tester.PayTester.GetService<BTCPayWalletProvider>().GetWallet(network);
+        await SignPendingTransactionAsync(tester, payer, proposalPendingTransactionId, cts.Token).ConfigureAwait(true);
+
+        await WaitForOperatorDecisionAsync(senderSessionStore, startResult.SenderSessionId!, cts.Token).ConfigureAwait(true);
+        var processor = tester.PayTester.GetService<IPayjoinSenderSessionProcessor>();
+        PayjoinSenderCancelResult? closed = null;
         await AsyncPolling.WaitUntilAsync(
             TimeSpan.FromSeconds(45),
             TimeSpan.FromSeconds(1),
-            async _ => (await wallet.FetchTransactionHistory(payer.DerivationScheme, cancellationToken: cts.Token).ConfigureAwait(false))
-                .Any(line => line.TransactionId == ordinaryPaymentId),
+            // The background sweep may hold the session for a moment.
+            async _ => (closed = await processor.CloseWithoutPayingAsync(payer.StoreId, startResult.SenderSessionId!, cts.Token).ConfigureAwait(false)).Success,
             shouldRetry: null,
-            _ => "The payer wallet never showed the ordinary payment.",
+            _ => $"The payment could not be closed: {closed?.Error}",
             cts.Token).ConfigureAwait(true);
-
-        await SignPendingTransactionAsync(tester, payer, proposalPendingTransactionId, cts.Token).ConfigureAwait(true);
-
-        var endedSession = await WaitForTerminalSessionAsync(senderSessionStore, startResult.SenderSessionId!, cts.Token).ConfigureAwait(true);
-        Assert.Equal(PayjoinSenderSessionStatus.Failed, endedSession.Status);
+        Assert.True(closed!.ClosedWithoutPaying);
+        Assert.True(senderSessionStore.TryGetSession(startResult.SenderSessionId!, out var endedSession));
+        Assert.Equal(PayjoinSenderSessionStatus.Failed, endedSession!.Status);
         Assert.Null(endedSession.BroadcastTransactionId);
-        Assert.Contains(ordinaryPaymentId.ToString(), endedSession.FailureMessage, StringComparison.Ordinal);
         await AssertNoActionablePendingTransactionEventuallyAsync(tester, payer.StoreId, cts.Token).ConfigureAwait(true);
 
         // The original never reached the network: after another block, the coins it would have
@@ -652,7 +661,7 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
     /// Plays the operator at BTCPay's ordinary send screen: pay an address from this wallet,
     /// leaving alone the coins a payjoin session holds.
     /// </summary>
-    private static async Task<uint256> PayFromOtherCoinsAsync(
+    private static async Task PayFromOtherCoinsAsync(
         ServerTester tester,
         TestAccount account,
         BTCPayNetwork network,
@@ -682,10 +691,8 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
         var signedPsbt = await account.Sign(psbtResponse!.PSBT).ConfigureAwait(true);
         Assert.True(signedPsbt.TryFinalize(out var errors), string.Join("; ", (errors ?? []).Select(e => e.ToString())));
-        var transaction = signedPsbt.ExtractTransaction();
-        var broadcast = await explorerClient.BroadcastAsync(transaction, cancellationToken).ConfigureAwait(true);
+        var broadcast = await explorerClient.BroadcastAsync(signedPsbt.ExtractTransaction(), cancellationToken).ConfigureAwait(true);
         Assert.True(broadcast.Success, broadcast.RPCCodeMessage ?? broadcast.RPCMessage);
-        return transaction.GetHash();
     }
 
     /// <summary>
@@ -815,6 +822,23 @@ public class PayjoinSenderIntegrationTests(ITestOutputHelper helper) : UnitTestB
 
         Assert.NotNull(pendingTransactionId);
         return pendingTransactionId!;
+    }
+
+    private static async Task<PayjoinSenderSessionState> WaitForOperatorDecisionAsync(
+        PayjoinSenderSessionStore senderSessionStore,
+        string senderSessionId,
+        CancellationToken cancellationToken)
+    {
+        PayjoinSenderSessionState? session = null;
+        await AsyncPolling.WaitUntilAsync(
+            TimeSpan.FromSeconds(120),
+            TimeSpan.FromSeconds(1),
+            _ => Task.FromResult(senderSessionStore.TryGetSession(senderSessionId, out session) && session!.AwaitsOperator),
+            shouldRetry: null,
+            _ => $"Sender session {senderSessionId} never waited for the operator. Last status: {session?.Status.ToString() ?? "missing"}, failure: {session?.FailureMessage}",
+            cancellationToken).ConfigureAwait(true);
+        Assert.Null(session!.BroadcastTransactionId);
+        return session;
     }
 
     private static async Task<PayjoinSenderSessionState> WaitForTerminalSessionAsync(
