@@ -9,7 +9,7 @@ namespace BTCPayServer.Plugins.Payjoin.Tests;
 
 /// <summary>
 /// The plugin never broadcasts a sender's original on its own. When the payjoin does not
-/// complete, the operator pays without payjoin or closes the payment. The explorer stub records
+/// complete, the operator pays without payjoin or cancels on-chain. The explorer stub records
 /// every broadcast, so each test can tell that none was tried.
 /// </summary>
 public class PayjoinSenderManualFallbackTests
@@ -114,51 +114,58 @@ public class PayjoinSenderManualFallbackTests
         Assert.True(waiting!.AwaitsOperator);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheOperatorCanCloseASharedPaymentWithoutPaying(bool alreadyWaiting)
+    [Fact]
+    public void CancellationUsesOnlyTheOriginalInputsAndPaysOneWalletOutput()
+    {
+        var original = Transaction.Parse(OriginalHex(), Network.TestNet);
+        using var key = new Key();
+        var change = key.PubKey.WitHash.ScriptPubKey;
+        var tx = PayjoinSenderSessionProcessor.BuildCancellation(Network.TestNet, original, change);
+        Assert.Equal(original.Inputs.Select(i => i.PrevOut), tx.Inputs.Select(i => i.PrevOut));
+        Assert.Equal(change, Assert.Single(tx.Outputs).ScriptPubKey);
+        Assert.Equal(original.GetVirtualSize(), (original.TotalOut - tx.TotalOut).Satoshi);
+        Assert.True(tx.RBF);
+        original.Outputs.Clear();
+        original.Outputs.Add(Money.Satoshis(1), change);
+        Assert.Throws<InvalidOperationException>(() => PayjoinSenderSessionProcessor.BuildCancellation(Network.TestNet, original, change));
+    }
+
+    private static string OriginalHex()
+    {
+        var psbt = PSBT.Parse(PayjoinMethods.OriginalPsbt(), Network.TestNet);
+        Assert.True(psbt.TryFinalize(out _));
+        return psbt.ExtractTransaction().ToHex();
+    }
+
+    [Fact]
+    public async Task CancellationSurvivesReloadAndRefusesStalePaymentActions()
     {
         using var database = new RelationalPluginTestContext();
-        using var explorer = new ExplorerFixture("");
         var store = database.CreateSenderStore();
-        var id = $"manual-close-{alreadyWaiting}";
-        var session = alreadyWaiting ? CreateWaitingSession(store, id) : PayjoinSenderSafetyTests.CreateSession(store, id);
-        Assert.True(store.TryMarkPaymentExposed(id));
-
-        var result = await PayjoinSenderSafetyTests.CreateProcessor(store, explorer: explorer.Provider)
-            .CloseWithoutPayingAsync("store", id, TestContext.Current.CancellationToken);
-
-        Assert.True(result.Success, result.Error);
-        Assert.True(result.ClosedWithoutPaying);
-        Assert.Null(result.BroadcastTransactionId);
-        Assert.True(store.TryGetSession(id, out var closed));
-        Assert.Equal(PayjoinSenderSessionStatus.Failed, closed!.Status);
-        Assert.Null(closed.BroadcastTransactionId);
-        Assert.Equal(PayjoinSenderSessionProcessor.ClosedWithoutPayingMessage, closed.FailureMessage);
+        var session = CreateWaitingSession(store, "cancel-reload");
+        var id = session.SenderSessionId;
+        Assert.True(store.BeginCancellation(id, OriginalHex(), "request"));
+        store = database.CreateSenderStore();
+        Assert.True(store.TryGetSession(id, out var pending));
+        Assert.True(pending!.Cancelling);
+        Assert.False(pending.AwaitsOperator);
+        Assert.True(store.ProtectsReservation("store", "request"));
+        Assert.False(store.ProtectsReservation("another", "request"));
+        Assert.False(store.BeginCancellation(id, OriginalHex(), null));
+        Assert.False(store.TryMarkPaymentExposed(id));
+        Assert.False(store.AwaitSignature(id, "late-proposal"));
+        var processor = PayjoinSenderSafetyTests.CreateProcessor(store);
+        Assert.False((await processor.PayNowAsync("store", id, CancellationToken.None)).Success);
+        Assert.False((await processor.CancelOnChainAsync("store", id, 1, CancellationToken.None)).Success);
+        Assert.Single(store.GetOutpointsHeldByLiveSessions("store"));
+        Assert.True(store.HasPendingSessionForBip21("store", session.Bip21));
+        Assert.True(store.CompleteSession(id, PayjoinSenderSessionStatus.Cancelled, "winner", null));
         Assert.Empty(store.GetOutpointsHeldByLiveSessions("store"));
-        AssertReplayIsClosed(store, id);
-        AssertOnlyLookedForTheOriginal(explorer, session, times: 1);
+        Assert.False(store.ProtectsReservation("store", "request"));
     }
 
     [Fact]
-    public async Task ClosingIsRefusedWhenTheOriginalIsAlreadyOnTheNetwork()
-    {
-        using var database = new RelationalPluginTestContext();
-        using var explorer = new ExplorerFixture("");
-        var store = database.CreateSenderStore();
-        var session = CreateWaitingSession(store, "manual-close-paid");
-        explorer.Handler.Known = KnownTransaction(session);
-
-        var result = await PayjoinSenderSafetyTests.CreateProcessor(store, explorer: explorer.Provider)
-            .CloseWithoutPayingAsync("store", session.SenderSessionId, TestContext.Current.CancellationToken);
-
-        Assert.False(result.Success);
-        AssertCompletedByTheOriginal(store, session);
-    }
-
-    [Fact]
-    public async Task ClosingIsRefusedWhereItDoesNotApply()
+    public async Task OnChainCancellationRequiresALiveSharedPaymentInThisStore()
     {
         using var database = new RelationalPluginTestContext();
         var store = database.CreateSenderStore();
@@ -167,13 +174,12 @@ public class PayjoinSenderManualFallbackTests
         Assert.True(store.TryMarkPaymentExposed(shared.SenderSessionId));
         var processor = PayjoinSenderSafetyTests.CreateProcessor(store);
 
-        // A payment nobody received is cancelled, not closed.
-        Assert.False((await processor.CloseWithoutPayingAsync("store", unshared.SenderSessionId, CancellationToken.None)).Success);
-        Assert.False((await processor.CloseWithoutPayingAsync("other-store", shared.SenderSessionId, CancellationToken.None)).Success);
+        Assert.False((await processor.CancelOnChainAsync("store", unshared.SenderSessionId, 1, CancellationToken.None)).Success);
+        Assert.False((await processor.CancelOnChainAsync("other-store", shared.SenderSessionId, 1, CancellationToken.None)).Success);
         Assert.Equal(2, store.GetOutpointsHeldByLiveSessions("store").Count);
 
         Assert.True(store.CompleteSession(shared.SenderSessionId, PayjoinSenderSessionStatus.CompletedPayjoin, "payjoin", null));
-        Assert.False((await processor.CloseWithoutPayingAsync("store", shared.SenderSessionId, CancellationToken.None)).Success);
+        Assert.False((await processor.CancelOnChainAsync("store", shared.SenderSessionId, 1, CancellationToken.None)).Success);
         Assert.True(store.TryGetSession(shared.SenderSessionId, out var completed));
         Assert.Equal(PayjoinSenderSessionStatus.CompletedPayjoin, completed!.Status);
     }

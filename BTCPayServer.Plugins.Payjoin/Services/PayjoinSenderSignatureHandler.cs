@@ -104,7 +104,7 @@ internal sealed class PayjoinSenderSignatureHandler(
                 return;
             await using var ownership = lease.ConfigureAwait(false);
             if (!_senderSessionStore.TryGetSession(session.SenderSessionId, out var current) || current is null ||
-                current.Status != session.Status || current.PendingTransactionId != session.PendingTransactionId ||
+                current.Cancelling || current.Status != session.Status || current.PendingTransactionId != session.PendingTransactionId ||
                 current.CoinReservationTransactionId != session.CoinReservationTransactionId)
                 return;
             await reconcile(current, cancellationToken).ConfigureAwait(false);
@@ -416,7 +416,7 @@ internal sealed class PayjoinSenderSignatureHandler(
     /// Rebuilds the effective PSBT the way BTCPay's own pending-transaction screen does: start
     /// from the stored PSBT and combine every collected signature onto it.
     /// </summary>
-    private static PSBT LoadSignedPsbt(PendingTransaction pendingTransaction, Network network)
+    internal static PSBT LoadSignedPsbt(PendingTransaction pendingTransaction, Network network)
     {
         var blob = pendingTransaction.GetBlob()
             ?? throw new InvalidOperationException("the pending transaction carries no data");

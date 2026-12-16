@@ -19,7 +19,7 @@ internal enum PayjoinSenderTerminalOutcome
 
     /// <summary>
     /// The receiver may hold the signed original. The session stays live, with its coins held,
-    /// until the operator pays it without payjoin or closes it.
+    /// until the operator pays it without payjoin or cancels it on-chain.
     /// </summary>
     AwaitingOperator,
 

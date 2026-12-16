@@ -23,7 +23,8 @@ public interface IPayjoinSenderSessionProcessor
 
     Task<PayjoinSenderCancelResult> CancelAsync(string storeId, string senderSessionId, CancellationToken cancellationToken);
     Task<PayjoinSenderCancelResult> PayNowAsync(string storeId, string senderSessionId, CancellationToken cancellationToken);
-    Task<PayjoinSenderCancelResult> CloseWithoutPayingAsync(string storeId, string senderSessionId, CancellationToken cancellationToken);
+    Task<long?> CancellationFeeAsync(string storeId, string senderSessionId);
+    Task<PayjoinSenderCancelResult> CancelOnChainAsync(string storeId, string senderSessionId, long feeSats, CancellationToken cancellationToken);
 
     /// <summary>True once the original may have left this server, even if its response was lost.</summary>
     bool HasBeenShared(string senderSessionId);
@@ -38,10 +39,7 @@ public sealed record PayjoinSenderCancelResult(bool Success, string? BroadcastTr
     /// <summary>Nothing had reached the network, so the session simply ended.</summary>
     public static PayjoinSenderCancelResult Dropped() => new(true, null, null);
 
-    /// <summary>The session ended without a broadcast, though the receiver may hold the signed original.</summary>
-    public static PayjoinSenderCancelResult Closed() => new(true, null, null) { ClosedWithoutPaying = true };
-
-    public bool ClosedWithoutPaying { get; init; }
+    public bool Cancelling { get; init; }
 
     public static PayjoinSenderCancelResult Failed(string error) => new(false, null, error);
 }
@@ -54,7 +52,7 @@ public sealed record PayjoinSenderCancelResult(bool Success, string? BroadcastTr
 /// persists to the session's event log first, so a restart replays the log and resumes exactly
 /// where the previous run stopped.
 /// </summary>
-internal sealed class PayjoinSenderSessionProcessor(
+internal sealed partial class PayjoinSenderSessionProcessor(
     PayjoinSenderSessionStore senderSessionStore,
     IPayjoinReceiverRelayRequestSender relayRequestSender,
     BTCPayNetworkProvider networkProvider,
@@ -80,13 +78,10 @@ internal sealed class PayjoinSenderSessionProcessor(
             "Payjoin sender session {SenderSessionId} needs a second signature on pending transaction {PendingTransactionId}");
     private static readonly Action<ILogger, string, string, Exception?> LogAwaitingOperator =
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(6, nameof(LogAwaitingOperator)),
-            "Payjoin sender session {SenderSessionId} did not complete as a payjoin and waits for the operator to pay it without payjoin or close it: {Reason}");
+            "Payjoin sender session {SenderSessionId} did not complete as a payjoin and waits for the operator to pay it without payjoin or cancel it on-chain: {Reason}");
     private static readonly Action<ILogger, string, string?, Exception?> LogOriginalAlreadyBroadcast =
         LoggerMessage.Define<string, string?>(LogLevel.Information, new EventId(7, nameof(LogOriginalAlreadyBroadcast)),
             "Payjoin sender session {SenderSessionId} was paid without payjoin: its original {TransactionId} is already on the network");
-
-    internal const string ClosedWithoutPayingMessage =
-        "the operator closed the payment without sending it; the receiver may still hold the signed payment and can still broadcast it";
 
     private readonly PayjoinSenderSessionStore _senderSessionStore = senderSessionStore;
     private readonly IPayjoinReceiverRelayRequestSender _relayRequestSender = relayRequestSender;
@@ -124,6 +119,11 @@ internal sealed class PayjoinSenderSessionProcessor(
             if (!_senderSessionStore.TryGetSession(session.SenderSessionId, out var current) ||
                 current is null || current.Status != PayjoinSenderSessionStatus.Pending)
                 return;
+            if (current.Cancelling)
+            {
+                await ReconcileCancellationAsync(current, stoppingToken).ConfigureAwait(false);
+                return;
+            }
             await ProcessSessionCoreGuardedAsync(current, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is System.Data.Common.DbException or TimeoutException
@@ -218,10 +218,13 @@ internal sealed class PayjoinSenderSessionProcessor(
             return PayjoinSenderCancelResult.Failed("The payjoin session already ended.");
         }
 
+        if (session.Cancelling)
+            return PayjoinSenderCancelResult.Failed("Cancellation is in progress. Wait for confirmation.");
+
         if (!payNow)
         {
             if (session.PaymentExposed)
-                return PayjoinSenderCancelResult.Failed("The payment may already be shared. Refresh the page to pay it without payjoin or close it.");
+                return PayjoinSenderCancelResult.Failed("The payment may already be shared. Refresh the page to pay it without payjoin or cancel it on-chain.");
 
             // Terminal status is the cancellation record. Do not write a protocol fallback
             // transition for an original that nobody received. The marker participates in this
@@ -247,7 +250,7 @@ internal sealed class PayjoinSenderSessionProcessor(
             // The session stays live with its coins held, so the operator can try again. A
             // permanent refusal means its coins are already spent, so trying again cannot help.
             return PayjoinSenderCancelResult.Failed(ex.Permanent
-                ? $"The plain payment could not be broadcast: {ex.Message} If its coins are already spent, close the payment."
+                ? $"The plain payment could not be broadcast: {ex.Message} Check the wallet for a conflicting spend."
                 : $"The plain payment could not be broadcast: {ex.Message}");
         }
         if (!PayjoinSenderSessionCloser.TryClose(_senderSessionStore.CreatePersister(session.SenderSessionId)))
@@ -263,51 +266,6 @@ internal sealed class PayjoinSenderSessionProcessor(
             fallbackTxId,
             failureMessage: null).ConfigureAwait(false);
         return PayjoinSenderCancelResult.Broadcast(fallbackTxId);
-    }
-
-    /// <summary>
-    /// Ends a session whose original the receiver may hold, without broadcasting it. This is for
-    /// an operator who already paid another way, or who no longer wants to pay.
-    /// </summary>
-    public async Task<PayjoinSenderCancelResult> CloseWithoutPayingAsync(
-        string storeId,
-        string senderSessionId,
-        CancellationToken cancellationToken)
-    {
-        var lease = await _senderSessionStore.TryLockSessionAsync(senderSessionId, cancellationToken).ConfigureAwait(false);
-        if (lease is null)
-            return PayjoinSenderCancelResult.Failed("This payment is being processed. Please refresh and try again.");
-        await using var ownership = lease.ConfigureAwait(false);
-
-        if (!_senderSessionStore.TryGetSession(senderSessionId, out var session) ||
-            session is null ||
-            !string.Equals(session.StoreId, storeId, StringComparison.Ordinal))
-        {
-            return PayjoinSenderCancelResult.Failed("The payjoin session was not found.");
-        }
-
-        if (session.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
-            return PayjoinSenderCancelResult.Failed("The payjoin session already ended.");
-
-        if (!session.PaymentExposed)
-            return PayjoinSenderCancelResult.Failed("This payment was not shared yet. Refresh the page to cancel it instead.");
-
-        // The receiver can broadcast the original at any time. An operator who is told that
-        // nothing was sent may pay again, so ask the network first.
-        var network = _networkProvider.GetNetwork<BTCPayNetwork>(PayjoinConstants.BitcoinCode)
-            ?? throw new InvalidOperationException("BTC network not available");
-        if (await PayjoinSenderSessionTerminator.TryCompleteAlreadyPaidAsync(
-                _senderSessionStore, _pendingTransactionService, _explorerClientProvider.GetExplorerClient(network),
-                network.NBitcoinNetwork, session, session.FailureMessage, cancellationToken).ConfigureAwait(false))
-            return PayjoinSenderCancelResult.Failed("The plain payment is already on the network, so this payment is complete and cannot be closed.");
-
-        PayjoinSenderSessionCloser.TryClose(_senderSessionStore.CreatePersister(session.SenderSessionId));
-        await PayjoinSenderSessionResourceReleaser.CompleteAsync(
-            _pendingTransactionService, _senderSessionStore, session,
-            PayjoinSenderSessionStatus.Failed,
-            broadcastTransactionId: null,
-            ClosedWithoutPayingMessage).ConfigureAwait(false);
-        return PayjoinSenderCancelResult.Closed();
     }
 
     public bool HasBeenShared(string senderSessionId)

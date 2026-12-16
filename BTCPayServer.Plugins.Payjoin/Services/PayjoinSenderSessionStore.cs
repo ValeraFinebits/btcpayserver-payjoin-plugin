@@ -30,13 +30,27 @@ internal sealed record PayjoinSenderSessionState(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string[] Events,
-    bool PaymentExposed = false)
+    bool PaymentExposed = false,
+    string? CancellationTransactionHex = null,
+    string? CancellationRequestId = null)
 {
+    internal bool Cancelling => Status == PayjoinSenderSessionStatus.Pending && CancellationTransactionHex is not null;
+
+    internal bool CanCancelOnChain => PaymentExposed && !Cancelling && OriginalTransactionHex is not null &&
+        Status is PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature;
+
+    // Bitcoin transactions use the same wire encoding on all Bitcoin networks.
+    internal NBitcoin.Transaction? Cancellation => Cancelling
+        ? NBitcoin.Transaction.Parse(CancellationTransactionHex!, NBitcoin.Network.Main) : null;
+
+    internal bool NeedsCancellationSignature => CancellationRequestId is not null &&
+        Cancellation is { HasWitness: false } tx && tx.Inputs.All(i => i.ScriptSig.Length == 0);
+
     /// <summary>
     /// The payjoin is over and the receiver may hold the signed original, so the operator decides
-    /// whether to pay without payjoin or to close the payment.
+    /// whether to pay without payjoin or to cancel on-chain.
     /// </summary>
-    internal bool AwaitsOperator => PaymentExposed && FailureMessage is not null &&
+    internal bool AwaitsOperator => !Cancelling && PaymentExposed && FailureMessage is not null &&
         Status is PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature;
 }
 
@@ -252,7 +266,7 @@ public sealed class PayjoinSenderSessionStore
     internal IReadOnlyCollection<PayjoinSenderSessionState> GetLiveSessionsWithCoinReservations()
         => LoadSessions(x => (x.Status == PayjoinSenderSessionStatus.Pending ||
                               x.Status == PayjoinSenderSessionStatus.AwaitingSignature) &&
-                             x.CoinReservationTransactionId != null, includeEvents: false);
+                             x.CancellationTransactionHex == null && x.CoinReservationTransactionId != null, includeEvents: false);
 
     /// <summary>
     /// Sessions that ended while still pointing at a signing request or a coin reservation.
@@ -260,7 +274,7 @@ public sealed class PayjoinSenderSessionStore
     /// holding coins a dead session no longer needs; the sweep finishes the release.
     /// </summary>
     internal IReadOnlyCollection<PayjoinSenderSessionState> GetSessionsWithDanglingResources()
-        => LoadSessions(x => (x.CoinReservationTransactionId != null || x.PendingTransactionId != null) &&
+        => LoadSessions(x => (x.CoinReservationTransactionId != null || x.PendingTransactionId != null || x.CancellationRequestId != null) &&
                              x.Status != PayjoinSenderSessionStatus.Pending &&
                              x.Status != PayjoinSenderSessionStatus.AwaitingSignature, includeEvents: false);
 
@@ -278,7 +292,7 @@ public sealed class PayjoinSenderSessionStore
             using var context = _pluginDbContextFactory.CreateContext();
             var sessionData = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == released.SenderSessionId);
             if (sessionData is null ||
-                (sessionData.CoinReservationTransactionId is null && sessionData.PendingTransactionId is null))
+                (sessionData.CoinReservationTransactionId is null && sessionData.PendingTransactionId is null && sessionData.CancellationRequestId is null))
             {
                 return;
             }
@@ -292,6 +306,8 @@ public sealed class PayjoinSenderSessionStore
 
             if (sessionData.CoinReservationTransactionId == released.CoinReservationTransactionId)
                 sessionData.CoinReservationTransactionId = null;
+            if (sessionData.CancellationRequestId == released.CancellationRequestId)
+                sessionData.CancellationRequestId = null;
             if (sessionData.PendingTransactionId == released.PendingTransactionId)
                 sessionData.PendingTransactionId = null;
             sessionData.UpdatedAt = DateTimeOffset.UtcNow;
@@ -374,11 +390,10 @@ public sealed class PayjoinSenderSessionStore
     }
 
     /// <summary>
-    /// Parks a running session on a new pending transaction. The receiver's proposal is a
-    /// different transaction from the original, so a wallet that cannot sign on the server has
-    /// to sign a second time before the payjoin can be broadcast.
+    /// Create the external signing request and record its purpose in one transaction.
+    /// A cancellation supersedes a proposal even while that proposal awaits a signature.
     /// </summary>
-    internal async Task<string?> CreateSigningRequestAsync(string senderSessionId, Func<Task<string>> createRequest)
+    internal async Task<string?> CreateSigningRequestAsync(string senderSessionId, Func<Task<string>> createRequest, string? cancellationHex = null)
     {
         using var context = _pluginDbContextFactory.CreateContext();
         return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -387,21 +402,69 @@ public sealed class PayjoinSenderSessionStore
             // so Npgsql reuses one enlisted connection, without a distributed transaction.
             using var transaction = new TransactionScope(TransactionScopeOption.Required,
                 new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted }, TransactionScopeAsyncFlowOption.Enabled);
-            if (!TryGetSession(senderSessionId, out var current) || current?.Status != PayjoinSenderSessionStatus.Pending)
+            if (!TryGetSession(senderSessionId, out var current) || current is null || current.Cancelling ||
+                (cancellationHex is null ? current.Status != PayjoinSenderSessionStatus.Pending : !current.CanCancelOnChain))
                 return null;
             var id = await createRequest().ConfigureAwait(false);
-            if (!AwaitSignature(senderSessionId, id))
+            var recorded = cancellationHex is null
+                ? AwaitSignature(senderSessionId, id)
+                : BeginCancellation(senderSessionId, cancellationHex, id);
+            if (!recorded)
                 return null; // Rolls back the core row as well as the failed handoff.
             transaction.Complete();
             return id;
         }).ConfigureAwait(false);
     }
 
+    internal bool ProtectsReservation(string storeId, string transactionId)
+    {
+        using var context = _pluginDbContextFactory.CreateContext();
+        return context.SenderSessions.Any(x => x.StoreId == storeId &&
+            (x.Status == PayjoinSenderSessionStatus.Pending || x.Status == PayjoinSenderSessionStatus.AwaitingSignature) &&
+            (x.CoinReservationTransactionId == transactionId || x.CancellationRequestId == transactionId ||
+             (x.OriginalTransactionHex == null && x.PendingTransactionId == transactionId)));
+    }
+
+    // Keep the live status (and the unique URI and outpoint claims) until a confirmation.
+    // A previous proposal request is retained for cleanup, but no longer drives signing.
+    internal bool BeginCancellation(string senderSessionId, string transactionHex, string? requestId)
+    {
+        using var context = _pluginDbContextFactory.CreateContext();
+        var row = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == senderSessionId);
+        if (row is null || !row.PaymentExposed || row.CancellationTransactionHex is not null ||
+            row.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
+            return false;
+        row.Status = PayjoinSenderSessionStatus.Pending;
+        row.CancellationTransactionHex = transactionHex;
+        row.CancellationRequestId = requestId;
+        row.FailureMessage = null;
+        row.UpdatedAt = DateTimeOffset.UtcNow;
+        try { context.SaveChanges(); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        return true;
+    }
+
+    internal void RecordCancellationProgress(PayjoinSenderSessionState session, string? transactionHex, string? message)
+    {
+        using var context = _pluginDbContextFactory.CreateContext();
+        var row = context.SenderSessions.Single(x => x.SenderSessionId == session.SenderSessionId);
+        if (row.Status != PayjoinSenderSessionStatus.Pending || row.CancellationTransactionHex != session.CancellationTransactionHex)
+            throw new DbUpdateConcurrencyException();
+        if (row.CancellationTransactionHex == transactionHex && row.FailureMessage == message)
+            return;
+        row.CancellationTransactionHex = transactionHex;
+        if (transactionHex is null)
+            row.CancellationRequestId = null;
+        row.FailureMessage = message;
+        row.UpdatedAt = DateTimeOffset.UtcNow;
+        context.SaveChanges();
+    }
+
     internal bool AwaitSignature(string senderSessionId, string pendingTransactionId)
     {
         using var context = _pluginDbContextFactory.CreateContext();
         var sessionData = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == senderSessionId);
-        if (sessionData is null || sessionData.Status != PayjoinSenderSessionStatus.Pending)
+        if (sessionData is null || sessionData.CancellationTransactionHex is not null || sessionData.Status != PayjoinSenderSessionStatus.Pending)
         {
             return false;
         }
@@ -481,7 +544,7 @@ public sealed class PayjoinSenderSessionStore
     {
         using var context = _pluginDbContextFactory.CreateContext();
         var session = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == senderSessionId);
-        if (session is null || session.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
+        if (session is null || session.CancellationTransactionHex is not null || session.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
             return false;
         if (session.PaymentExposed)
             return true;
@@ -501,7 +564,7 @@ public sealed class PayjoinSenderSessionStore
     {
         using var context = _pluginDbContextFactory.CreateContext();
         var session = context.SenderSessions.SingleOrDefault(x => x.SenderSessionId == senderSessionId);
-        if (session is null || !session.PaymentExposed || session.FailureMessage is not null ||
+        if (session is null || session.CancellationTransactionHex is not null || !session.PaymentExposed || session.FailureMessage is not null ||
             session.Status is not (PayjoinSenderSessionStatus.Pending or PayjoinSenderSessionStatus.AwaitingSignature))
             return false;
         session.FailureMessage = reason;
@@ -602,7 +665,9 @@ public sealed class PayjoinSenderSessionStore
             sessionData.CreatedAt,
             sessionData.UpdatedAt,
             events ?? [],
-            sessionData.PaymentExposed);
+            sessionData.PaymentExposed,
+            sessionData.CancellationTransactionHex,
+            sessionData.CancellationRequestId);
     }
 
     private sealed class DatabaseBackedSenderPersister : JsonSenderSessionPersister
