@@ -309,6 +309,15 @@ namespace BTCPayServer.Plugins.Payjoin.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("CancellationRequestId")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CancellationTransactionHex")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text");
+
                     b.Property<string>("CoinReservationTransactionId")
                         .IsConcurrencyToken()
                         .HasMaxLength(64)

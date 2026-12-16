@@ -55,7 +55,7 @@ internal static class PayjoinSenderSessionResourceReleaser
             return;
         }
 
-        foreach (var id in new[] { current.PendingTransactionId, current.CoinReservationTransactionId }
+        foreach (var id in new[] { current.PendingTransactionId, current.CoinReservationTransactionId, current.CancellationRequestId }
                      .Where(id => id is not null).Distinct())
         {
             await pendingTransactionService.CancelPendingTransaction(

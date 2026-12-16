@@ -246,13 +246,33 @@ public class UIPayjoinSenderController : Controller
         return RedirectAfterStop(storeId, result);
     }
 
-    [HttpPost("{senderSessionId}/close")]
-    [Authorize(AuthenticationSchemes = AuthenticationSchemes.Cookie, Policy = WalletPolicies.CanCancelWalletTransactions)]
-    public async Task<IActionResult> Close(string storeId, string senderSessionId, CancellationToken cancellationToken)
+    [HttpGet("{senderSessionId}/cancel-on-chain")]
+    [Authorize(Policy = WalletPolicies.CanViewWallet)]
+    public async Task<IActionResult> ReviewCancellation(string storeId, string senderSessionId)
     {
-        var result = await _senderSessionProcessor
-            .CloseWithoutPayingAsync(storeId, senderSessionId, cancellationToken)
-            .ConfigureAwait(false);
+        var fee = await _senderSessionProcessor.CancellationFeeAsync(storeId, senderSessionId).ConfigureAwait(false);
+        if (fee is null || !_senderSessionStore.TryGetSession(senderSessionId, out var session) ||
+            session is not { CanCancelOnChain: true } || session.StoreId != storeId)
+            return RedirectAfterStop(storeId, PayjoinSenderCancelResult.Failed("Cannot verify the cancellation fee. Check the payment status."));
+        return View("Confirm", new ConfirmModel("Cancel this payment on-chain?",
+            $"Cancel the {session.AmountSats} sat payment to {session.DestinationAddress} by sending the same coins back to this wallet. " +
+            $"The network fee is {fee} sats. The receiver can still send the original. " +
+            "If it confirms first, the payment goes through. Do not pay another way until cancellation confirms.",
+            "Cancel payment", actionName: nameof(CancelOnChain))
+        {
+            ActionValues = new { storeId, senderSessionId, feeSats = fee },
+            Antiforgery = true
+        });
+    }
+
+    [HttpPost("{senderSessionId}/cancel-on-chain")]
+    [Authorize(Policy = WalletPolicies.CanCancelWalletTransactions)]
+    [Authorize(Policy = WalletPolicies.CanCreateWalletTransactions)]
+    [Authorize(Policy = WalletPolicies.CanSignWalletTransactions)]
+    [Authorize(Policy = WalletPolicies.CanBroadcastWalletTransactions)]
+    public async Task<IActionResult> CancelOnChain(string storeId, string senderSessionId, long feeSats, CancellationToken cancellationToken)
+    {
+        var result = await _senderSessionProcessor.CancelOnChainAsync(storeId, senderSessionId, feeSats, cancellationToken).ConfigureAwait(false);
         return RedirectAfterStop(storeId, result);
     }
 
@@ -262,8 +282,8 @@ public class UIPayjoinSenderController : Controller
         {
             Severity = result.Success ? StatusMessageModel.StatusSeverity.Success : StatusMessageModel.StatusSeverity.Error,
             Message = !result.Success ? result.Error
-                : result.ClosedWithoutPaying
-                ? "The payment was closed without sending it. The receiver may still hold the signed payment and can still broadcast it."
+                : result.Cancelling
+                ? "Cancellation requested. Sign if prompted and wait for confirmation before paying another way."
                 : result.BroadcastTransactionId is null
                 ? "The payment was cancelled. Nothing was broadcast, so the coins are free again."
                 : $"The payjoin was skipped and the plain payment was broadcast as {result.BroadcastTransactionId}."
@@ -284,23 +304,25 @@ public class UIPayjoinSenderController : Controller
                     SenderSessionId = x.SenderSessionId,
                     DestinationAddress = x.DestinationAddress,
                     AmountSats = x.AmountSats,
-                    Status = x.AwaitsOperator ? "Waiting for your decision" : x.Status switch
+                    Status = x.Cancelling ? "Cancelling" : x.AwaitsOperator ? "Waiting for your decision" : x.Status switch
                     {
                         PayjoinSenderSessionStatus.Pending => "Pending",
                         PayjoinSenderSessionStatus.CompletedPayjoin => "Completed (payjoin)",
                         PayjoinSenderSessionStatus.CompletedFallback => "Completed (fallback)",
+                        PayjoinSenderSessionStatus.Cancelled => "Cancelled on-chain",
                         PayjoinSenderSessionStatus.Failed => "Failed",
                         PayjoinSenderSessionStatus.AwaitingSignature => "Waiting for signature",
                         _ => x.Status.ToString()
                     },
-                    PendingTransactionId = x.Status == PayjoinSenderSessionStatus.AwaitingSignature && !x.AwaitsOperator
+                    Cancelling = x.Cancelling,
+                    PendingTransactionId = x.NeedsCancellationSignature ? x.CancellationRequestId : x.Status == PayjoinSenderSessionStatus.AwaitingSignature && !x.AwaitsOperator
                         ? x.PendingTransactionId
                         : null,
-                    CanCancel = x.Status is PayjoinSenderSessionStatus.Pending
-                        or PayjoinSenderSessionStatus.AwaitingSignature,
+                    CanCancel = !x.Cancelling && x.Status is (PayjoinSenderSessionStatus.Pending
+                        or PayjoinSenderSessionStatus.AwaitingSignature),
                     PaymentShared = (x.Status is PayjoinSenderSessionStatus.Pending
                         or PayjoinSenderSessionStatus.AwaitingSignature) && x.PaymentExposed,
-                    BroadcastTransactionId = x.BroadcastTransactionId,
+                    BroadcastTransactionId = x.BroadcastTransactionId ?? x.Cancellation?.GetHash().ToString(),
                     FailureMessage = x.FailureMessage,
                     CreatedAt = x.CreatedAt
                 })

@@ -35,11 +35,13 @@ public class PayjoinSenderControllerPolicyTests
     }
 
     [Fact]
-    public void CancelPayNowAndCloseRequireTheirOwnPermissions()
+    public void OnChainCancellationAlsoRequiresSigningAndBroadcastPermissions()
     {
         Assert.Equal([WalletPolicies.CanCancelWalletTransactions], EffectivePolicies(nameof(UIPayjoinSenderController.Cancel)));
         Assert.Equal([WalletPolicies.CanBroadcastWalletTransactions], EffectivePolicies(nameof(UIPayjoinSenderController.PayNow)));
-        Assert.Equal([WalletPolicies.CanCancelWalletTransactions], EffectivePolicies(nameof(UIPayjoinSenderController.Close)));
+        Assert.Equal([WalletPolicies.CanCancelWalletTransactions, WalletPolicies.CanCreateWalletTransactions,
+            WalletPolicies.CanSignWalletTransactions, WalletPolicies.CanBroadcastWalletTransactions],
+            EffectivePolicies(nameof(UIPayjoinSenderController.CancelOnChain)));
     }
 
     [Fact]

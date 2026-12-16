@@ -23,9 +23,9 @@
             support, and the async option appears there. This page follows the sessions those
             payments run in. A session sends the payjoin when the receiver responds. If the
             payjoin does not complete, the plain payment is not sent automatically: it waits here
-            until you pay it without payjoin or close it. A payment can be cancelled until its
-            signed original has been shared with the receiver. After that the receiver can
-            broadcast it too, and the session then completes by itself. A hot wallet signs on
+            until you pay it without payjoin or cancel it. After sharing, cancellation costs
+            a fee and only takes effect when the wallet’s return transaction confirms.
+            The original payment can still confirm first. A hot wallet signs on
             the server. Any other wallet signs
             on the usual BTCPay screen, with the vault, a hardware device, a seed or the other
             multisig signers, and it signs a second time when the receiver returns a proposal.
@@ -60,13 +60,17 @@ else
                         <td class="text-end">@session.AmountSats</td>
                         <td>
                             @session.Status
+                            @if (session.Cancelling)
+                            {
+                                <div class="text-warning small" text-translate="true">Wait for confirmation before paying another way.</div>
+                            }
                             @if (session.PendingTransactionId is not null && Model.WalletId is not null)
                             {
                                 <div class="small">
                                     <a asp-area="Wallets" asp-controller="UIWallets" asp-action="ViewPendingTransaction"
                                        asp-route-walletId="@Model.WalletId"
                                        asp-route-pendingTransactionId="@session.PendingTransactionId"
-                                       text-translate="true">Sign the transaction</a>
+                                       text-translate="true">@(session.Cancelling ? "Sign cancellation" : "Sign the transaction")</a>
                                     <div class="text-muted" text-translate="true">
                                         Sign only. This session broadcasts the transaction itself, so
                                         the broadcast button on that screen is not necessary.
@@ -96,13 +100,13 @@ else
                                         already paid another way, or you pay twice.
                                     </div>
                                 </form>
-                                <form method="post" asp-action="Close" asp-route-storeId="@Model.StoreId" asp-route-senderSessionId="@session.SenderSessionId" class="mt-2">
-                                    <button type="submit" class="btn btn-link btn-sm p-0" text-translate="true">Close without paying</button>
+                                <div class="mt-2">
+                                    <a asp-action="ReviewCancellation" asp-route-storeId="@Model.StoreId" asp-route-senderSessionId="@session.SenderSessionId"
+                                       text-translate="true">Cancel payment</a>
                                     <div class="text-muted small" text-translate="true">
-                                        Nothing is broadcast and the coins are free again, but the receiver may
-                                        still hold the signed payment and can still broadcast it.
+                                        Review the fee to send these coins back to your wallet. Wait for confirmation before paying another way.
                                     </div>
-                                </form>
+                                </div>
                             }
                         </td>
                     </tr>

@@ -57,6 +57,11 @@ internal class PayjoinSenderSessionData
     // Set BEFORE any relay POST or payment broadcast. A lost response cannot un-share a payment.
     public bool PaymentExposed { get; set; }
 
+    // The exact self-spend authorized by the operator, saved before any broadcast.
+    // While an external signature is outstanding it holds the unsigned transaction.
+    public string? CancellationTransactionHex { get; set; }
+    public string? CancellationRequestId { get; set; }
+
     // The base URL of the request that started this session. A background poller has no
     // HttpContext, so it cannot derive one, and the second signing round still needs to create
     // a pending transaction. BTCPay stores the same thing on the pending transaction itself.
@@ -69,7 +74,7 @@ internal class PayjoinSenderSessionData
     public PayjoinSenderSessionStatus Status { get; set; }
 
     // Why the session ended. On a live session it says why the payjoin ended while the payment
-    // waits for the operator to send it without payjoin or close it.
+    // waits for the operator to send it without payjoin or cancel it on-chain.
     public string? FailureMessage { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -94,5 +99,7 @@ internal enum PayjoinSenderSessionStatus
     // the directory until the operator signs through BTCPay's pending-transaction
     // screen, so the poller skips these. Appended rather than inserted because the
     // status persists as an integer, and renumbering would rewrite existing rows.
-    AwaitingSignature
+    AwaitingSignature,
+    // The conflicting spend back to the wallet confirmed.
+    Cancelled
 }
