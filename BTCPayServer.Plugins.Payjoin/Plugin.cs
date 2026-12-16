@@ -39,6 +39,8 @@ public class Plugin : BaseBTCPayServerPlugin
         applicationBuilder.AddSingleton<PayjoinAvailabilityService>();
         applicationBuilder.AddSingleton<PayjoinSessionUriReader>();
         applicationBuilder.AddScoped<PayjoinBitcoinCheckoutModelExtension>();
+        applicationBuilder.AddScoped<PayjoinSenderAbortFilter>();
+        applicationBuilder.Configure<MvcOptions>(options => options.Filters.AddService<PayjoinSenderAbortFilter>());
         applicationBuilder.AddScoped<IGlobalCheckoutModelExtension>(provider => provider.GetRequiredService<PayjoinBitcoinCheckoutModelExtension>());
         applicationBuilder.Configure<MvcOptions>(options => options.Filters.AddService<PayjoinBitcoinCheckoutModelExtension>());
         applicationBuilder.AddSingleton<IPayjoinUniqueConstraintViolationDetector, PostgresPayjoinUniqueConstraintViolationDetector>();

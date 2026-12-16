@@ -30,6 +30,8 @@ internal sealed class PayjoinSenderSessionConfiguration : IEntityTypeConfigurati
         // overwriting a terminal state. This is model metadata only; the schema is unchanged.
         entity.Property(x => x.Status).IsConcurrencyToken();
         entity.Property(x => x.PaymentExposed).IsConcurrencyToken();
+        entity.Property(x => x.CancellationTransactionHex).IsConcurrencyToken();
+        entity.Property(x => x.CancellationRequestId).HasMaxLength(PayjoinPluginDbSchema.SenderSessionIdMaxLength).IsConcurrencyToken();
         entity.Property(x => x.PendingTransactionId).IsConcurrencyToken();
         entity.Property(x => x.CoinReservationTransactionId).IsConcurrencyToken();
         // One live session per URI per store, enforced where the in-process build lock cannot

@@ -131,6 +131,10 @@ public class PayjoinSenderHttpTests
             Assert.Equal(HttpStatusCode.Forbidden, deniedCancel.StatusCode);
         using (var deniedBroadcast = await PostAsync(client, send + "/cancel/pay-now", cancel))
             Assert.Equal(HttpStatusCode.Forbidden, deniedBroadcast.StatusCode);
+        using (var deniedOnChain = await PostAsync(client, send + "/cancel/cancel-on-chain?feeSats=200", cancel))
+            Assert.Equal(HttpStatusCode.Forbidden, deniedOnChain.StatusCode);
+        using (var obsoleteClose = await PostAsync(client, send + "/cancel/close", cancel))
+            Assert.Equal(HttpStatusCode.NotFound, obsoleteClose.StatusCode);
         using (var cancelled = await PostAsync(client, send + "/cancel/cancel", $"{cancel},{view}"))
         {
             Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
