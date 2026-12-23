@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +8,7 @@ using BTCPayServer.Data;
 using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.Payjoin.Data;
 using NBitcoin;
+using NBXplorer;
 using NBXplorer.DerivationStrategy;
 using NBXplorer.Models;
 
@@ -181,6 +183,12 @@ internal sealed partial class PayjoinSenderSessionProcessor
                 return;
             }
 
+            if (known is not null)
+            {
+                await FollowReplacedCancellationAsync(session, client, tx, known, token).ConfigureAwait(false);
+                return;
+            }
+
             if (session.CancellationRequestId is { } requestId && session.NeedsCancellationSignature)
             {
                 var request = await PendingAsync(session.StoreId, requestId).ConfigureAwait(false);
@@ -217,5 +225,37 @@ internal sealed partial class PayjoinSenderSessionProcessor
             // An uncertain response never authorizes a payment or releases its inputs.
             LogSenderSessionTransient(_logger, session.SenderSessionId, ex);
         }
+    }
+
+    /// <summary>
+    /// The operator can raise the cancellation's fee from the wallet. The replacement decides the
+    /// outcome then, and the transaction this session signed must not be broadcast against it.
+    /// </summary>
+    private async Task FollowReplacedCancellationAsync(
+        PayjoinSenderSessionState session, ExplorerClient client, Transaction cancellation, TransactionResult known, CancellationToken token)
+    {
+        var seen = new HashSet<uint256> { cancellation.GetHash() };
+        var current = known;
+        while (current?.ReplacedBy is { } next && seen.Add(next))
+            current = await client.GetTransactionAsync(next, token).ConfigureAwait(false);
+
+        // Unconfirmed, unknown or circular: the coins stay held and the next tick asks again.
+        if (current is not { Confirmations: > 0, ReplacedBy: null, Transaction: { } winner })
+        {
+            if (session.FailureMessage is not null)
+                _senderSessionStore.RecordCancellationProgress(session, cancellation.ToHex(), null);
+            return;
+        }
+
+        if (winner.Outputs.Any(o => o.ScriptPubKey == cancellation.Outputs[0].ScriptPubKey))
+        {
+            await CompleteWinnerAsync(session, PayjoinSenderSessionStatus.Cancelled, winner.GetHash()).ConfigureAwait(false);
+            return;
+        }
+
+        PayjoinSenderSessionCloser.TryClose(_senderSessionStore.CreatePersister(session.SenderSessionId));
+        await PayjoinSenderSessionResourceReleaser.CompleteAsync(_pendingTransactionService, _senderSessionStore,
+            session, PayjoinSenderSessionStatus.Failed, null,
+            $"another transaction spent these coins: {winner.GetHash()}").ConfigureAwait(false);
     }
 }
