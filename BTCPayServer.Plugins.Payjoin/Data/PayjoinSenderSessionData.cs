@@ -17,9 +17,9 @@ internal class PayjoinSenderSessionData
 
     public long AmountSats { get; set; }
 
-    // The txid of the original transaction. It doubles as the fallback the sender
-    // broadcasts when the payjoin does not complete, and as the dedup handle against
-    // double-paying the same URI. The unsigned txid is stable for the segwit inputs
+    // The txid of the original transaction. It doubles as the plain payment the
+    // operator can send when the payjoin does not complete, and as the dedup handle
+    // against double-paying the same URI. The unsigned txid is stable for the segwit inputs
     // this plugin sends, so it is known before signing. TODO: index sessions on the
     // receiver's ephemeral pubkey once the bindings expose PjParam.receiver_pubkey().
     public string OriginalTransactionId { get; set; } = null!;
@@ -48,8 +48,8 @@ internal class PayjoinSenderSessionData
     // no pending transaction does, so the next transaction this store builds must not take them.
     public string[] OutpointsUsed { get; set; } = [];
 
-    // The signed original, as raw transaction hex. It is the fallback: the payment this session
-    // makes if the payjoin does not happen. rust-payjoin holds a copy, but only while the session
+    // The signed original, as raw transaction hex. It is the fallback: the payment the
+    // operator can make if the payjoin does not happen. rust-payjoin holds a copy, but only while the session
     // is open, and it closes the session as soon as it hands over a proposal. Keeping our own
     // copy means the operator can always fall back to the plain payment.
     public string? OriginalTransactionHex { get; set; }
@@ -57,17 +57,24 @@ internal class PayjoinSenderSessionData
     // Set BEFORE any relay POST or payment broadcast. A lost response cannot un-share a payment.
     public bool PaymentExposed { get; set; }
 
+    // The exact self-spend authorized by the operator, saved before any broadcast.
+    // While an external signature is outstanding it holds the unsigned transaction.
+    public string? CancellationTransactionHex { get; set; }
+    public string? CancellationRequestId { get; set; }
+
     // The base URL of the request that started this session. A background poller has no
     // HttpContext, so it cannot derive one, and the second signing round still needs to create
     // a pending transaction. BTCPay stores the same thing on the pending transaction itself.
     public string? RequestBaseUrl { get; set; }
 
     // Set when a transaction reaches the network: the payjoin txid when the proposal
-    // completed, or the original txid when the fallback was broadcast.
+    // completed, or the original txid when the fallback was broadcast, by whoever did.
     public string? BroadcastTransactionId { get; set; }
 
     public PayjoinSenderSessionStatus Status { get; set; }
 
+    // Why the session ended. On a live session it says why the payjoin ended while the payment
+    // waits for the operator to send it without payjoin or cancel it on-chain.
     public string? FailureMessage { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -92,5 +99,7 @@ internal enum PayjoinSenderSessionStatus
     // the directory until the operator signs through BTCPay's pending-transaction
     // screen, so the poller skips these. Appended rather than inserted because the
     // status persists as an integer, and renumbering would rewrite existing rows.
-    AwaitingSignature
+    AwaitingSignature,
+    // The conflicting spend back to the wallet confirmed.
+    Cancelled
 }

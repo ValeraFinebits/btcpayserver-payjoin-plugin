@@ -198,9 +198,11 @@ public class PayjoinSenderSafetyTests
             context.SaveChanges();
         }
         Assert.True(store.TryGetSession(session.SenderSessionId, out var current));
-        Assert.Equal(PayjoinSenderTerminalOutcome.RetryLater,
-            await PayjoinSenderSessionTerminator.EndAsync(store, null!, null!, Network.TestNet,
+        using var explorer = new Services.PayjoinOriginalTransactionValidatorTests.ExplorerFixture("");
+        Assert.Equal(PayjoinSenderTerminalOutcome.AwaitingOperator,
+            await PayjoinSenderSessionTerminator.EndAsync(store, null!, explorer.Provider.GetExplorerClient("BTC"), Network.TestNet,
                 current!, "replay failed", CancellationToken.None));
+        Assert.Empty(explorer.Handler.Requests);
         Assert.Single(store.GetOutpointsHeldByLiveSessions("store"));
     }
 
@@ -221,12 +223,13 @@ public class PayjoinSenderSafetyTests
             bootstrap.Load(), outpointsUsed: [$"{id}:0"], originalTransactionHex: psbt.ExtractTransaction().ToHex());
     }
 
-    internal static PayjoinSenderSessionProcessor CreateProcessor(PayjoinSenderSessionStore store, IPayjoinReceiverRelayRequestSender? relay = null)
+    internal static PayjoinSenderSessionProcessor CreateProcessor(PayjoinSenderSessionStore store, IPayjoinReceiverRelayRequestSender? relay = null, ExplorerClientProvider? explorer = null)
     {
         var nbx = new NBXplorerNetworkProvider(ChainName.Testnet);
         var network = new BTCPayNetwork { CryptoCode = "BTC", NBXplorerNetwork = nbx.GetFromCryptoCode("BTC"), DefaultSettings = new BTCPayDefaultSettings() };
         var networks = new BTCPayNetworkProvider([network], nbx, new Logs());
-        return new PayjoinSenderSessionProcessor(store, relay!, networks, null!, null!, null!, null!, null!, NullLogger<PayjoinSenderSessionProcessor>.Instance, null!);
+        return new PayjoinSenderSessionProcessor(store, relay!, networks, null!, null!,
+            explorer ?? new Services.PayjoinOriginalTransactionValidatorTests.FixtureProvider(networks, null!), null!, null!, NullLogger<PayjoinSenderSessionProcessor>.Instance, null!);
     }
 
     private sealed class GatedRelay : IPayjoinReceiverRelayRequestSender

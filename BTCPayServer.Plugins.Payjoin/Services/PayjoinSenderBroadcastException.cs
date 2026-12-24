@@ -11,8 +11,7 @@ public sealed class PayjoinSenderBroadcastException : Exception
 {
     /// <summary>
     /// True when retrying cannot help: the inputs are spent or the transaction conflicts with
-    /// one the network already holds. Callers end the session through its fallback instead of
-    /// retrying for ever.
+    /// one the network already holds. Callers stop retrying and end the payjoin.
     /// </summary>
     public bool Permanent { get; }
 

@@ -45,8 +45,8 @@ internal sealed record PayjoinSenderStartResult(
 /// the original transaction from the store's wallet, hands it to the library's sender state
 /// machine, and persists the session for the poller to drive. A hot wallet signs here. Any other
 /// wallet signs through BTCPay's pending transactions, and the session waits until it does. The
-/// original transaction never touches the network here; it is the fallback the poller broadcasts
-/// when the payjoin does not complete.
+/// original transaction never touches the network here; it is the plain payment the operator can
+/// still send when the payjoin does not complete.
 /// </summary>
 public sealed class PayjoinSenderService(
     BTCPayNetworkProvider networkProvider,
@@ -356,6 +356,8 @@ public sealed class PayjoinSenderService(
         }
 
         var coinReservationTransactionId = await TryReserveCoinsAsync(storeId, psbt, requestBaseUrl, cancellationToken).ConfigureAwait(false);
+        if (coinReservationTransactionId is null)
+            return PayjoinSenderStartResult.Failed("The wallet could not reserve the payment inputs. Nothing was shared.");
 
         var hotSessionRecorded = false;
         try
@@ -380,7 +382,7 @@ public sealed class PayjoinSenderService(
         }
         finally
         {
-            if (!hotSessionRecorded && coinReservationTransactionId is not null)
+            if (!hotSessionRecorded)
             {
                 await CancelPendingTransactionAsync(storeId, coinReservationTransactionId).ConfigureAwait(false);
             }
@@ -397,8 +399,8 @@ public sealed class PayjoinSenderService(
     /// session's coins. The row holds the signed original in the Signed state: it reads as the
     /// plain payment ready to broadcast, which is what it is, and its broadcast button is the
     /// operator's manual fallback. Every terminal transition releases the row through
-    /// PayjoinSenderCoinReservationReleaser. Failing to reserve does not fail the start: the
-    /// session still runs, only the exclusion is lost.
+    /// PayjoinSenderCoinReservationReleaser. Fail before sharing if the
+    /// wallet cannot hold these inputs.
     /// </summary>
     private async Task<string?> TryReserveCoinsAsync(
         string storeId,
