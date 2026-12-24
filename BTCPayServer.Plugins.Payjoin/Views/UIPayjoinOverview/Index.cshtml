@@ -23,7 +23,7 @@
     string ReceiverInputsBadgeClass(bool? hasConfirmedReceiverInputs) => hasConfirmedReceiverInputs switch
     {
         true => "bg-success",
-        false => "bg-warning text-dark",
+        false => "bg-warning",
         null => "bg-secondary"
     };
 }
@@ -54,7 +54,7 @@
                         <h3 class="mb-1">@(string.IsNullOrEmpty(store.StoreName) ? StringLocalizer["Unnamed Store"].Value : store.StoreName)</h3>
                         <div class="text-muted">@store.StoreId</div>
                     </div>
-                    <span class="badge @(store.Status.Severity == "success" ? "bg-success" : store.Status.Severity == "warning" ? "bg-warning text-dark" : store.Status.Severity == "secondary" ? "bg-secondary" : "bg-danger")">
+                    <span class="badge @(store.Status.Severity == "success" ? "bg-success" : store.Status.Severity == "warning" ? "bg-warning" : store.Status.Severity == "secondary" ? "bg-secondary" : "bg-danger")">
                         @store.Status.Title
                     </span>
                 </div>
@@ -219,7 +219,7 @@ else if (store.Status.Severity == "danger")
                                     <tr>
                                         <td><a href="~/invoices/@bridge.InvoiceId">@bridge.InvoiceId</a></td>
                                         <td>
-                                            <span class="badge @(bridge.IsFailed ? "bg-danger" : "bg-warning text-dark")">
+                                            <span class="badge @(bridge.IsFailed ? "bg-danger" : "bg-warning")">
                                                 @(bridge.IsFailed ? StringLocalizer["Failed"].Value : StringLocalizer["Expired"].Value)
                                             </span>
                                         </td>

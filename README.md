@@ -3,11 +3,11 @@
 A [BTCPay Server](https://github.com/btcpayserver) plugin that adds [Async Payjoin (BIP 77)](https://github.com/bitcoin/bips/blob/master/bip-0077.mediawiki) support to the checkout flow. The plugin uses C# bindings to the Rust [Payjoin Dev Kit](https://github.com/payjoin/rust-payjoin) generated via UniFFI.
 
 > [!WARNING]
-> This plugin is in beta and is intended for testing only. Please use a separate test environment. Do not use it in production.
+> **Beta.** Test on a separate BTCPay Server instance with funds you can afford to lose. Payments may be delayed, fall back to a standard Bitcoin transaction or require manual reconciliation.
 
 ## Testing the Beta
 
-Beta RC4 (`v0.5.1-beta.rc.4`) is available from [BTCPay Plugin Builder](https://plugin-builder.btcpayserver.org/public/plugins/async-payjoin) and [GitHub Releases](https://github.com/ValeraFinebits/btcpayserver-payjoin-plugin/releases/tag/v0.5.1-beta.rc.4).
+Get the latest version compatible with your BTCPay Server from [BTCPay Plugin Builder](https://plugin-builder.btcpayserver.org/public/plugins/async-payjoin) or [GitHub Releases](https://github.com/ValeraFinebits/btcpayserver-payjoin-plugin/releases).
 
 For installation, see the [installation guide](docs/installation.md).
 
