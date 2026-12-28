@@ -20,6 +20,7 @@ For security vulnerabilities, please follow [SECURITY.md](SECURITY.md) instead o
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [Rust 1.85+](https://rustup.rs/)
 - Git
+- Docker
 
 ## Getting Started
 
@@ -43,10 +44,45 @@ dotnet restore BTCPayServer.Plugins.Payjoin.sln
 dotnet build BTCPayServer.Plugins.Payjoin.sln -c Release
 ```
 
+### Setup Development Environment
+
+#### 1. Add plugin to BTCPay server
+
+Create the appsettings.dev.json file in `btcpayserver/BTCPayServer`, with the following content:
+
+```json
+{
+  "DEBUG_PLUGINS": "../../BTCPayServer.Plugins.Payjoin/bin/Release/net10.0/BTCPayServer.Plugins.AsyncPayjoin.dll"
+}
+```
+
+#### 2. Start the development dependencies via docker
+
+```sh
+cd btcpayserver/BTCPayServer.Tests
+docker compose up -d dev
+```
+
+To reset the environment you can run:
+
+```sh
+cd btcpayserver/BTCPayServer.Tests
+docker compose down -v
+docker compose up -d dev
+```
+
 ### Running Tests
 
 ```sh
 dotnet test BTCPayServer.Plugins.Payjoin.sln -c Release
+```
+
+### Start the BTCPay Server
+
+Set up BTCPayServer project as the startup project or run it using dotnet
+
+```sh
+dotnet run --project btcpayserver/BTCPayServer/BTCPayServer.csproj -c Release
 ```
 
 ### Managing EF Migrations
